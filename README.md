@@ -2,19 +2,20 @@
 
 CareerSignal is a local-first, open-source career and job-market intelligence platform. Its long-term goal is to combine multi-source job discovery, explainable candidate matching, market analytics, and approval-gated career workflows in a production-quality reference implementation.
 
-**Under active development.** Phase 1, the local data foundation, is complete. Phase 2 is in progress and covers provider ingestion and normalization.
+**Under active development.** The local data foundation and provider ingestion phases are complete. Deduplication and data quality are next.
 
 ## Local database
 
-Copy `.env.example` to `.env` and set a local database password. Then run:
+Copy `.env.example` to `.env` and set separate values for `CAREERSIGNAL_DB_PASSWORD` and `CAREERSIGNAL_APP_DB_PASSWORD`. Generate the application password with `openssl rand -hex 24` so it can also be used in a connection URL. Then run:
 
 ```sh
 docker compose up -d db meta studio
 docker compose run --rm migrate
 docker compose run --rm migrate -f /work/seed.sql
+docker compose run --rm -T --entrypoint sh migrate /work/provision_app.sh
 ```
 
-Open Studio at http://127.0.0.1:55300. PostgreSQL listens on localhost port 55432 by default, using database and user `postgres`. Migrations and fictional seed data can be applied again to the same database. Stop the services with `docker compose down` to keep the database volume.
+Open Studio at http://127.0.0.1:55300. PostgreSQL listens on localhost port 55432 by default. Studio and the migration service use the local `postgres` administrator. Set `CAREERSIGNAL_DATABASE_URL` and `CAREERSIGNAL_TEST_DATABASE_URL` to use the restricted `careersignal_app` role, for example `postgresql://careersignal_app:<app-password>@127.0.0.1:55432/postgres`. Use the value you configured in `.env`. Migrations and fictional seed data can be applied again to the same database. Stop the services with `docker compose down` to keep the database volume.
 
 ## Python development
 
@@ -44,10 +45,11 @@ With the current migrations applied, run `uv run --no-sync python -m careersigna
 
 ### On-demand provider ingestion
 
-Apply the current migrations and set `CAREERSIGNAL_DATABASE_URL` first. Use `--tag` to restrict the Jobicy snapshot to a keyword:
+Apply the current migrations and set `CAREERSIGNAL_DATABASE_URL` first. A Jobicy run with `--tag` previews the count for a keyword. Run without `--tag` to publish the baseline snapshot.
 
 ```sh
 uv run --no-sync python -m careersignal ingest jobicy --tag fastapi
+uv run --no-sync python -m careersignal ingest jobicy
 uv run --no-sync python -m careersignal ingest remote-ok
 uv run --no-sync python -m careersignal provider-status
 uv run --no-sync python -m careersignal provider-listings jobicy
@@ -55,7 +57,7 @@ uv run --no-sync python -m careersignal provider-listings jobicy
 
 For Jooble Greece, set your own `JOOBLE_GR_API_KEY` in the environment and run `uv run --no-sync python -m careersignal ingest jooble-gr --keywords 'Python developer'`. If you keep settings in the ignored `.env` file, pass `--env-file .env` to `uv run`. Keep Jooble local until your registration terms have been checked for public use. Use a narrow query. Each run is limited to four pages, and repeated runs count toward the provider's daily quota.
 
-Each successful run replaces the provider's current view with the results for that run's filters and leaves historical observations intact. An incomplete traversal publishes nothing. The CLI shows the provider status and any provider-specified retry time. Ordinary failures can be retried on demand. A provider with an active retry deadline can be synced again when that deadline expires. The last successful run is the durable checkpoint. An interrupted or failed traversal starts again from the first page.
+Each successful non-preview run publishes a snapshot and leaves historical observations intact. An incomplete traversal publishes nothing. A search that exceeds the page budget returns `page_limit_reached`. Narrow the query before retrying. Ordinary failures leave the last complete snapshot visible as stale. Rate limits exclude the provider until a successful non-preview sync. The CLI shows any provider-specified retry deadline. An interrupted or failed traversal starts again from the first page.
 
 Listing output includes employment type and seniority where the provider supplies usable labels. Published salary is shown with its currency and pay interval when both are available. Missing or ambiguous fields are returned as `null`.
 

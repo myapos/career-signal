@@ -74,7 +74,8 @@ def _show_listings(database_url: str, provider_id: str) -> int:
             """
             SELECT normalized_title, normalized_company, location_text,
                    work_policy, source_url, employment_type, seniority,
-                   salary_min, salary_max, salary_currency, salary_period
+                   salary_min, salary_max, salary_currency, salary_period,
+                   provider_status
             FROM careersignal.current_provider_observations
             WHERE provider_id = %s
             ORDER BY external_id
@@ -96,6 +97,7 @@ def _show_listings(database_url: str, provider_id: str) -> int:
             salary_max,
             salary_currency,
             salary_period,
+            provider_status,
         ) = row
         print(
             json.dumps(
@@ -112,6 +114,8 @@ def _show_listings(database_url: str, provider_id: str) -> int:
                     "salary_max": salary_max,
                     "salary_currency": salary_currency,
                     "salary_period": salary_period,
+                    "provider_status": provider_status,
+                    "stale": provider_status == "degraded",
                 },
                 default=str,
             )
@@ -130,11 +134,28 @@ def database_readiness(database_url: str | None) -> str:
             row = connection.execute(
                 "SELECT EXISTS ("
                 "SELECT 1 FROM careersignal.schema_migrations "
-                "WHERE version = 5)"
+                "WHERE version = 7)"
             ).fetchone()
-            return "ready" if row and row[0] else "schema_not_ready"
+            if not row or not row[0]:
+                return "schema_not_ready"
+            for query in (
+                "SELECT id, title, company "
+                "FROM careersignal.canonical_jobs LIMIT 0",
+                "SELECT source_url FROM careersignal.source_records LIMIT 0",
+                "SELECT field_name "
+                "FROM careersignal.job_field_provenance LIMIT 0",
+                "SELECT status FROM careersignal.provider_sync LIMIT 0",
+                "SELECT provider_status "
+                "FROM careersignal.current_provider_observations LIMIT 0",
+            ):
+                connection.execute(query)
+            return "ready"
     except psycopg.errors.UndefinedTable:
         return "schema_not_ready"
+    except psycopg.errors.UndefinedColumn:
+        return "schema_not_ready"
+    except psycopg.errors.InsufficientPrivilege:
+        return "database_permissions_missing"
     except (psycopg.Error, ValueError):
         return "database_check_failed"
 
@@ -150,7 +171,7 @@ def main() -> int:
     live_parser.add_argument("provider", choices=_ATTRIBUTION)
     live_parser.add_argument("--run-id", type=UUID)
     live_parser.add_argument("--keywords")
-    live_parser.add_argument("--tag", help="Optional Jobicy keyword filter")
+    live_parser.add_argument("--tag", help="Preview a Jobicy keyword search")
     subcommands.add_parser("provider-status")
     listings = subcommands.add_parser("provider-listings")
     listings.add_argument("provider", choices=_ATTRIBUTION)
@@ -168,9 +189,11 @@ def main() -> int:
             provider: JobProvider
             max_pages = 20
             page_interval = 0.0
+            preview = False
             if args.provider == "jobicy":
                 provider = JobicyProvider(tag=args.tag)
                 page_interval = 1 / 30
+                preview = bool(args.tag)
             elif args.provider == "remote-ok":
                 provider = RemoteOKProvider()
             else:
@@ -189,6 +212,7 @@ def main() -> int:
                     run_id,
                     max_pages=max_pages,
                     page_interval=page_interval,
+                    preview=preview,
                 )
             print(
                 json.dumps(
@@ -199,12 +223,20 @@ def main() -> int:
                         "observations": outcome.observations,
                         "retry_at": outcome.retry_at,
                         "reason": outcome.reason,
+                        "hint": (
+                            "Narrow the provider query and retry."
+                            if outcome.reason == "page_limit_reached"
+                            else None
+                        ),
                     },
                     default=str,
                 )
             )
             return (
-                0 if outcome.status in {"healthy", "already_completed"} else 1
+                0
+                if outcome.status
+                in {"healthy", "already_completed", "preview"}
+                else 1
             )
         except (psycopg.errors.UndefinedColumn, psycopg.errors.UndefinedTable):
             print(

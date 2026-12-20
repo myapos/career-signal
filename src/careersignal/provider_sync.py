@@ -6,7 +6,7 @@ from uuid import UUID
 
 from psycopg import Connection
 
-from careersignal.ingestion import ingest
+from careersignal.ingestion import PageLimitReached, collect_jobs, ingest
 from careersignal.ingestion_repository import PostgresIngestionStore
 from careersignal.provider_http import ProviderHttpError
 from careersignal.providers import (
@@ -33,6 +33,7 @@ def synchronize(
     *,
     max_pages: int = 20,
     page_interval: float = 0,
+    preview: bool = False,
 ) -> SyncResult:
     """Enforce the provider cooldown and publish a complete snapshot."""
     store = PostgresIngestionStore(connection)
@@ -44,7 +45,9 @@ def synchronize(
         ).fetchone()
         if not lock or not lock[0]:
             return SyncResult("busy")
-        existing = store.completed_run(run_id, provider_id)
+        existing = (
+            None if preview else store.completed_run(run_id, provider_id)
+        )
         if existing is not None:
             return SyncResult("already_completed", existing)
 
@@ -74,13 +77,13 @@ def synchronize(
                     else None,
                 )
 
-        connection.execute(
-            "INSERT INTO careersignal.providers (id) VALUES (%s) "
-            "ON CONFLICT DO NOTHING",
-            (provider_id,),
-        )
         reason: str | None
         try:
+            if preview:
+                jobs = collect_jobs(
+                    provider, max_pages=max_pages, page_interval=page_interval
+                )
+                return SyncResult("preview", len(jobs))
             result = ingest(
                 provider,
                 store,
@@ -95,17 +98,20 @@ def synchronize(
             observations = 0
             success_run_id = None
         except (ProviderError, ValueError) as error:
+            if isinstance(error, PageLimitReached):
+                reason = "page_limit_reached"
+            elif isinstance(error, ProviderHttpError):
+                reason = f"http_{error.status}"
+            else:
+                reason = "request_or_response_failed"
+            if preview:
+                return SyncResult("preview_failed", reason=reason)
             result_status = (
                 "rate_limited"
                 if previous and previous[0] == "rate_limited"
                 else "degraded"
             )
             retry_at = None
-            reason = (
-                f"http_{error.status}"
-                if isinstance(error, ProviderHttpError)
-                else "request_or_response_failed"
-            )
             observations = 0
             success_run_id = None
         else:
@@ -115,6 +121,11 @@ def synchronize(
             observations = result.observations
             success_run_id = run_id
 
+        connection.execute(
+            "INSERT INTO careersignal.providers (id) VALUES (%s) "
+            "ON CONFLICT DO NOTHING",
+            (provider_id,),
+        )
         connection.execute(
             """
             INSERT INTO careersignal.provider_sync

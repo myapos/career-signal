@@ -31,6 +31,10 @@ class IngestionStore(Protocol):
         ...
 
 
+class PageLimitReached(ValueError):
+    """The provider traversal did not finish within its page budget."""
+
+
 def ingest(
     provider: JobProvider,
     store: IngestionStore,
@@ -44,6 +48,16 @@ def ingest(
     if existing_count is not None:
         return IngestionResult(existing_count, already_completed=True)
 
+    jobs = collect_jobs(
+        provider, max_pages=max_pages, page_interval=page_interval
+    )
+    return store.save_run(run_id, provider.provider_id, jobs)
+
+
+def collect_jobs(
+    provider: JobProvider, *, max_pages: int, page_interval: float
+) -> tuple[ProviderJob, ...]:
+    """Read and normalize a complete bounded traversal without saving it."""
     cursor: str | None = None
     seen_cursors: set[str] = set()
     jobs: dict[str, ProviderJob] = {}
@@ -79,10 +93,8 @@ def ingest(
             )
         cursor = page.next_cursor
         if cursor is None:
-            return store.save_run(
-                run_id, provider.provider_id, tuple(jobs.values())
-            )
+            return tuple(jobs.values())
         if not provider.capabilities.paginated or cursor in seen_cursors:
             raise ValueError("Invalid provider pagination")
         seen_cursors.add(cursor)
-    raise ValueError("Provider page limit reached")
+    raise PageLimitReached("Provider page limit reached")

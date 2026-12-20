@@ -42,4 +42,18 @@ SELECT NOT EXISTS (
     \ir migrations/0005_optional_job_metadata.sql
     INSERT INTO careersignal.schema_migrations (version) VALUES (5);
 \endif
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 6
+) AS apply_v6 \gset
+\if :apply_v6
+    \ir migrations/0006_stale_provider_observations.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (6);
+\endif
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 7
+) AS apply_v7 \gset
+\if :apply_v7
+    \ir migrations/0007_application_role.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (7);
+\endif
 COMMIT;

@@ -17,6 +17,13 @@ jobs:
           docker compose run --rm migrate
           docker compose run --rm migrate -f /work/seed.sql
           docker compose run --rm migrate -f /work/smoke.sql
+      - name: Provision disposable application credentials
+        run: |
+          app_password="$(openssl rand -hex 24)"
+          echo "::add-mask::$app_password"
+          export CAREERSIGNAL_APP_DB_PASSWORD="$app_password"
+          docker compose run --rm -T --entrypoint sh migrate /work/provision_app.sh
+          echo "CAREERSIGNAL_TEST_DATABASE_URL=postgresql://careersignal_app:$app_password@127.0.0.1:55432/postgres" >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.9.26"
@@ -27,5 +34,3 @@ jobs:
           uv run --no-sync ruff format --check .
           uv run --no-sync mypy
           uv run --no-sync pytest
-        env:
-          CAREERSIGNAL_TEST_DATABASE_URL: postgresql://postgres:disposable-ci-database@127.0.0.1:55432/postgres

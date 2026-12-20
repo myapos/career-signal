@@ -20,11 +20,14 @@ class FixtureProvider(FictionalProvider):
     """A fictional adapter that can inject provider failures."""
 
     failure: Exception | None = None
+    empty: bool = False
 
     def fetch_page(self, cursor: str | None) -> ProviderPage:
         """Return a fictional page or raise the configured failure."""
         if self.failure:
             raise self.failure
+        if self.empty:
+            return ProviderPage(())
         return super().fetch_page(cursor)
 
 
@@ -74,14 +77,47 @@ def test_rate_limit_excludes_one_provider_until_successful_sync() -> None:
             synchronize(connection, provider, first_id).status
             == "already_completed"
         )
+        provider.empty = True
+        preview = synchronize(
+            connection, provider, uuid4(), preview=True, page_interval=0
+        )
+        assert preview.status == "preview"
+        assert preview.observations == 0
+        assert current_count(provider.provider_id) == 2
+        provider.empty = False
+        provider.failure = ProviderError("Malformed preview response")
+        failed_preview = synchronize(
+            connection, provider, uuid4(), preview=True
+        )
+        assert failed_preview.status == "preview_failed"
+        assert connection.execute(
+            "SELECT status FROM careersignal.provider_sync "
+            "WHERE provider_id = %s",
+            (provider.provider_id,),
+        ).fetchone() == ("healthy",)
+        provider.failure = None
+
+        bounded = synchronize(connection, provider, uuid4(), max_pages=1)
+        assert bounded.status == "degraded"
+        assert bounded.reason == "page_limit_reached"
+        assert current_count(provider.provider_id) == 2
+
         provider.failure = ProviderError("Malformed response")
         failed = synchronize(connection, provider, uuid4())
         assert failed.status == "degraded"
         assert failed.retry_at is None
+        assert current_count(provider.provider_id) == 2
+        stale = connection.execute(
+            "SELECT DISTINCT provider_status "
+            "FROM careersignal.current_provider_observations "
+            "WHERE provider_id = %s",
+            (provider.provider_id,),
+        ).fetchone()
+        assert stale == ("degraded",)
 
         retry_at = datetime.now(UTC) + timedelta(hours=2)
         provider.failure = ProviderRateLimited(retry_at)
-        limited = synchronize(connection, provider, uuid4())
+        limited = synchronize(connection, provider, uuid4(), preview=True)
         assert limited.status == "rate_limited"
         assert limited.reason == "http_429"
         assert limited.retry_at == retry_at
