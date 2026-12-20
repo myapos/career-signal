@@ -13,4 +13,47 @@ SELECT NOT EXISTS (
     \ir migrations/0001_job_records.sql
     INSERT INTO careersignal.schema_migrations (version) VALUES (1);
 \endif
+
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 2
+) AS apply_v2 \gset
+\if :apply_v2
+    \ir migrations/0002_ingestion_observations.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (2);
+\endif
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 3
+) AS apply_v3 \gset
+\if :apply_v3
+    \ir migrations/0003_provider_sync.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (3);
+\endif
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 4
+) AS apply_v4 \gset
+\if :apply_v4
+    \ir migrations/0004_provider_sync_reason.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (4);
+\endif
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 5
+) AS apply_v5 \gset
+\if :apply_v5
+    \ir migrations/0005_optional_job_metadata.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (5);
+\endif
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 6
+) AS apply_v6 \gset
+\if :apply_v6
+    \ir migrations/0006_stale_provider_observations.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (6);
+\endif
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 7
+) AS apply_v7 \gset
+\if :apply_v7
+    \ir migrations/0007_application_role.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (7);
+\endif
 COMMIT;

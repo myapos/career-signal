@@ -19,10 +19,10 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 
 ## Current snapshot
 
-- **Latest completed phase:** Phase 1 — Local data foundation
-- **Next phase:** Phase 2 — Provider ingestion and normalization
+- **Latest completed phase:** Phase 2 — Provider ingestion and normalization
+- **Next phase:** Phase 3 — Deduplication and data quality
 - **Last updated:** 2026-12-21
-- **Next gate:** Verify idempotent ingestion, provider failure handling, and attribution in Phase 2.
+- **Next gate:** Start Phase 3 and verify conservative deduplication and data quality on synthetic fixtures.
 
 ## Phase summary
 
@@ -30,7 +30,7 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 |---|---|---:|---:|---|
 | 0 — Architecture and compliance review | Complete | 2026-12-20 | 2026-12-20 | ADRs accepted and implementation explicitly approved |
 | 1 — Local data foundation | Complete | 2026-12-20 | 2026-12-21 | [Bootstrap, schema review, and CI evidence](#phase-1--local-data-foundation) |
-| 2 — Provider ingestion and normalization | Not started | — | — | — |
+| 2 — Provider ingestion and normalization | Complete | 2026-12-21 | 2026-12-21 | [Live baseline syncs, regression tests, and CI](#phase-2--provider-ingestion-and-normalization) |
 | 3 — Deduplication and data quality | Not started | — | — | — |
 | 4 — Market intelligence | Not started | — | — | — |
 | 5 — Candidate profile and matching | Not started | — | — | — |
@@ -90,17 +90,35 @@ The [Python workspace](../pyproject.toml) adds Ruff, strict mypy, and pytest. Li
 
 The repository reads provider observations and field provenance. The database readiness CLI reports migration readiness in a structured event without logging the connection URL. Ruff, mypy, both pytest checks, and the readiness command passed locally.
 
+The Phase 1 review follow-up added the restricted `careersignal_app` role, checks for readable relations in the readiness command, and company provenance in the fictional fixture. On a disposable PostgreSQL instance, migration and seed replay passed, the provisioning script enabled the restricted login, readiness returned `ready`, and all 26 tests passed using the application credentials. The updated GitHub workflow provisions the same role for its integration tests.
+
 **Schema and retention review:** The [initial migration](../db/migrations/0001_job_records.sql) separates canonical jobs and provider observations. Foreign keys tie each observation to a run from the same provider and each field provenance link to an observation for that canonical job. The schema persists normalized job fields, source and run metadata, provenance, and duplicate-decision evidence. Raw API bodies and full descriptions have no storage in this phase. Before live ingestion in Phase 2, enforce idempotency for retries while allowing observations from later runs, and verify provider permission for retained fields. Any future description cache must observe the approved 24-hour ceiling and stricter provider terms.
 
 ### Phase 2 — Provider ingestion and normalization
 
-**State:** Not started
+**State:** Complete
 
 **Exit gate:** Repeated ingestion is idempotent; outage and malformed-data scenarios pass; provider attribution and policy metadata are visible.
 
 **Planned outcomes:** Provider port and capability descriptors; deterministic fake and two approved adapters; paging and checkpointing; retry/rate-limit policy; deterministic normalization; contract fixtures and tests.
 
-**Evidence:** None yet.
+**Evidence:** The [provider contract](../src/careersignal/providers.py), fictional adapter, and CLI exercise bounded paging and title/company normalization. [Migration 0002](../db/migrations/0002_ingestion_observations.sql) enforces one observation per external ID within a run. The [integration test](../tests/test_ingestion.py) passed against local PostgreSQL and verified that an incomplete fetch writes nothing, retrying a completed run keeps the same observations, and a later run can record new observations. Migration replay and the SQL smoke check also passed.
+
+The [provider sync](../src/careersignal/provider_sync.py) serializes syncs per provider, enforces cooldowns, and checkpoints complete runs. A rate-limited provider is excluded from current observations until a recovery sync succeeds. A failed traversal leaves historical observations intact and starts from the first page on retry. The CLI reports attribution, last success, cooldowns, and current listing links.
+
+The [Jobicy adapter](../src/careersignal/jobicy.py) completed a live `fastapi` sync with 14 observations and verified Jobicy links. The [Remote OK adapter](../src/careersignal/remote_ok.py) passed fixture tests, but its first live sync remained degraded with no observations published. The [Jooble Greece adapter](../src/careersignal/jooble.py) passed fixture tests. A live Jooble sync requires an operator's own key and review of their accepted terms.
+
+**GitHub verification:** The PR #2 screenshots show green bootstrap checks for push and pull request events and a passing GitGuardian check on both `113eab8` and `0b94a9c`. Both baseline providers passed live checks. A successful Jooble Greece live sync remains an optional follow-up.
+
+PR #2 review fixes: Jobicy tag runs preview the count without publishing or replacing the baseline. Traversals that exceed the page budget report `page_limit_reached`. Ordinary failures retain the last complete snapshot with a stale marker, while rate-limited providers stay excluded until a successful full sync.
+
+Remote OK's live feed returned mixed-case `remoteOK.com` listing URLs. The adapter now validates the hostname case-insensitively and preserves the original link. A live sync published 99 observations and reported healthy. All 23 tests passed, including the mixed-case URL fixture.
+
+The blanket one-hour wait was removed. The sync path honors provider-specified retry deadlines and Jooble's documented quota reset. Ordinary failures can be retried on demand. A Remote OK retry reached the provider code path immediately, but the result remained degraded with no observations published.
+
+[Migration 0005](../db/migrations/0005_optional_job_metadata.sql) adds employment type, seniority, and published salary with explicit currency and pay interval. Jobicy supplies structured compensation. Remote OK and Jooble fields without comparable units remain unknown. Provider listing output displays the normalized values. Migration replay, the expanded 23-test suite, Ruff, and mypy passed locally.
+
+**Local verification:** Migration and seed replay and all 26 tests passed, including ingestion, provider isolation and recovery, and restricted database role checks. Ruff formatting, lint, and mypy passed.
 
 ### Phase 3 — Deduplication and data quality
 

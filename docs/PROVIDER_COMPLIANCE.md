@@ -21,7 +21,7 @@
 | SmartRecruiters | Planned later | Current Posting API documentation requires API-key or OAuth authentication and frames use as customer/partner career-site tooling |
 | Remote OK | Approve with controls | Attribution and original Remote OK links are required for aggregators |
 | EuroJobs.ai | Conditional EU expansion candidate | [API docs](https://eurojobs.ai/docs/api) specify no key, link-back and fair-use guidance. Verify live country/work-mode coverage and confirm retention and public-display scope against the [terms](https://eurojobs.ai/terms). The returned apply link requires candidate sign-in. |
-| Jobicy | Approve with controls | Attribution, Jobicy apply link on free access, hourly sync/fair-use limits |
+| Jobicy | Approve with controls | Attribution, Jobicy apply link on free access, and published fair-use limits |
 | Adzuna | Planned later; account required | Personal search/research and attributed listing publication are permitted; validate account-specific free limits and supported territories |
 | The Muse | Planned later; account required | API terms permit a registered application to display content with link-back; avoid cloning and purge content on termination |
 | USAJOBS | Planned later; account required | Public data has broad reuse rights, but API credentials are required and coverage is limited to US federal jobs |
@@ -136,7 +136,7 @@ Jobicy expressly permits products, research tools, AI applications, aggregators,
 Controls:
 
 - Credit Jobicy for every displayed record and keep the free API's Jobicy application URL.
-- Start synchronization no more often than hourly, stay at or below one request per second, and honor `Retry-After`.
+- Jobicy documents 30 requests per second per IP across its Jobs API endpoints with a limited burst allowance. Pace cursor requests within that limit and honor `Retry-After` on HTTP 429.
 - Do not present Jobicy listings as CareerSignal's own postings.
 - Regularly synchronize status/expiry even though no fixed retention limit is imposed.
 - Treat direct ATS URLs as a separate commercial API capability, not a free feature.

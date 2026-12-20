@@ -54,6 +54,7 @@ services:
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: ${CAREERSIGNAL_DB_PASSWORD}
+      CAREERSIGNAL_APP_DB_PASSWORD: ${CAREERSIGNAL_APP_DB_PASSWORD:-}
     volumes:
       - ./db:/work:ro
     entrypoint: ["psql", "-X", "-v", "ON_ERROR_STOP=1"]
