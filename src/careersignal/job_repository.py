@@ -10,6 +10,8 @@ from psycopg.rows import class_row
 
 @dataclass(frozen=True)
 class CanonicalJob:
+    """The stored identity and display fields of a canonical job."""
+
     id: UUID
     title: str
     company: str
@@ -17,6 +19,8 @@ class CanonicalJob:
 
 @dataclass(frozen=True)
 class SourceObservation:
+    """One provider observation linked to a canonical job."""
+
     id: UUID
     provider_id: str
     external_id: str
@@ -26,6 +30,8 @@ class SourceObservation:
 
 @dataclass(frozen=True)
 class FieldProvenance:
+    """The source observation and transform version behind a job field."""
+
     field_name: str
     source_record_id: UUID
     transformation_version: str
@@ -37,7 +43,8 @@ def get_canonical_job(
     """Return a canonical job by ID using the caller's connection."""
     with connection.cursor(row_factory=class_row(CanonicalJob)) as cursor:
         cursor.execute(
-            "SELECT id, title, company FROM careersignal.canonical_jobs WHERE id = %s",
+            "SELECT id, title, company FROM careersignal.canonical_jobs "
+            "WHERE id = %s",
             (job_id,),
         )
         return cursor.fetchone()

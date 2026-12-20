@@ -1,3 +1,5 @@
+"""Tests for PostgreSQL reads and the database readiness check."""
+
 import os
 from uuid import UUID
 
@@ -15,11 +17,10 @@ from careersignal.job_repository import (
 
 
 def test_read_seeded_canonical_job() -> None:
+    """Read the seeded job, observation, and field provenance."""
     database_url = os.getenv("CAREERSIGNAL_TEST_DATABASE_URL")
     if not database_url:
-        pytest.skip(
-            "Set CAREERSIGNAL_TEST_DATABASE_URL to run against seeded PostgreSQL"
-        )
+        pytest.skip("Set CAREERSIGNAL_TEST_DATABASE_URL for seeded PostgreSQL")
 
     job_id = UUID("00000000-0000-4000-8000-000000000002")
     with psycopg.connect(database_url) as connection:
@@ -30,7 +31,8 @@ def test_read_seeded_canonical_job() -> None:
         observations = list_source_observations(connection, job_id)
         assert len(observations) == 1
         assert observations[0].provider_id == "fictional"
-        assert observations[0].source_url == "https://example.invalid/jobs/backend"
+        expected_link = "https://example.invalid/jobs/backend"
+        assert observations[0].source_url == expected_link
         assert list_field_provenance(connection, job_id) == [
             FieldProvenance("title", observations[0].id, "seed-v1")
         ]
@@ -40,4 +42,5 @@ def test_read_seeded_canonical_job() -> None:
 
 
 def test_readiness_requires_database_configuration() -> None:
+    """Report missing configuration when no database URL is supplied."""
     assert database_readiness(None) == "missing_configuration"
