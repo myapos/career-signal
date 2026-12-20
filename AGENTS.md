@@ -6,9 +6,9 @@ These instructions apply to the entire repository. More specific `AGENTS.md` fil
 
 ## Current phase
 
-The repository is in architecture review. Do not implement application features, install dependencies, initialize framework templates, or alter infrastructure until the architecture and roadmap are approved.
+Phase 1 implementation is approved. Scope changes to the local data foundation in the roadmap.
 
-Allowed work in this phase:
+Documentation work in this phase includes:
 
 - Clarify or improve documentation and ADRs.
 - Record decisions and assumptions.

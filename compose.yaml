@@ -1,0 +1,63 @@
+name: career-signal
+services:
+  db:
+    image: supabase/postgres:17.6.1.136
+    environment:
+      POSTGRES_PASSWORD: ${CAREERSIGNAL_DB_PASSWORD:?Set CAREERSIGNAL_DB_PASSWORD in .env}
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:${CAREERSIGNAL_DB_PORT:-55432}:5432"
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  meta:
+    image: supabase/postgres-meta:v0.100.1
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PG_META_DB_HOST: db
+      PG_META_DB_PORT: "5432"
+      PG_META_DB_NAME: postgres
+      PG_META_DB_USER: postgres
+      PG_META_DB_PASSWORD: ${CAREERSIGNAL_DB_PASSWORD}
+
+  studio:
+    image: supabase/studio:2026.11.30-sha-2135b29
+    depends_on:
+      - meta
+    environment:
+      STUDIO_PG_META_URL: http://meta:8080
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${CAREERSIGNAL_DB_PASSWORD}
+      DEFAULT_ORGANIZATION_NAME: CareerSignal
+      DEFAULT_PROJECT_NAME: CareerSignal Local
+      NEXT_PUBLIC_ENABLE_LOGS: "false"
+    ports:
+      - "127.0.0.1:${CAREERSIGNAL_STUDIO_PORT:-55300}:3000"
+
+  migrate:
+    image: supabase/postgres:17.6.1.136
+    profiles: [tools]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: ${CAREERSIGNAL_DB_PASSWORD}
+    volumes:
+      - ./db:/work:ro
+    entrypoint: ["psql", "-X", "-v", "ON_ERROR_STOP=1"]
+    command: ["-f", "/work/bootstrap.sql"]
+
+volumes:
+  database:
