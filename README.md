@@ -2,7 +2,35 @@
 
 CareerSignal is a local-first, open-source career and job-market intelligence platform. Its long-term goal is to combine multi-source job discovery, explainable candidate matching, market analytics, and approval-gated career workflows in a production-quality reference implementation.
 
-The project is currently in **architecture review**. No application features or dependencies have been added yet. The first approved milestone will build only the job-data foundation.
+Phase 1, the local data foundation, is complete. Phase 2 covers provider ingestion and normalization.
+
+## Local database
+
+Copy `.env.example` to `.env` and set a local database password. Then run:
+
+```sh
+docker compose up -d db meta studio
+docker compose run --rm migrate
+docker compose run --rm migrate -f /work/seed.sql
+```
+
+Open Studio at http://127.0.0.1:55300. PostgreSQL listens on localhost port 55432 by default, using database and user `postgres`. Migrations and fictional seed data can be applied again to the same database. Stop the services with `docker compose down` to keep the database volume.
+
+## Python development
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run these commands from the repository root. uv manages the local virtual environment using the checked-in lockfile.
+
+```sh
+uv sync --locked --python 3.12 --extra dev
+uv run --no-sync ruff check .
+uv run --no-sync ruff format --check .
+uv run --no-sync mypy
+uv run --no-sync pytest
+```
+
+Set `CAREERSIGNAL_TEST_DATABASE_URL` to a connection URL for your seeded local PostgreSQL database to run the repository integration test. Without that setting, pytest skips the database test. CI supplies a disposable database.
+
+Set `CAREERSIGNAL_DATABASE_URL` in your shell to check database readiness with `uv run --no-sync python -m careersignal db-health`. The command writes a JSON event to standard error and exits with a nonzero status when the database or initial migration is unavailable. The event excludes the connection URL.
 
 ## Product principles
 
@@ -50,7 +78,7 @@ It explicitly excludes the frontend, CV ingestion, matching, agents, n8n workflo
 
 ## Status and decisions needed
 
-Before implementation begins, review the open decisions in the PRD—especially initial provider selection, data retention, target geography, and authentication before CV features.
+See the [project status](docs/STATUS.md) for phase progress and verification evidence.
 
 ## Repository map (planned)
 
@@ -66,7 +94,7 @@ fixtures/      Synthetic and provider-contract test data
 
 ## Contributing and agent guidance
 
-Development has not started. Read [AGENTS.md](AGENTS.md) before making changes. Never commit secrets, personal CVs, provider dumps, or data whose terms do not permit redistribution.
+Read [AGENTS.md](AGENTS.md) before making changes. Never commit secrets, personal CVs, provider dumps, or data whose terms do not permit redistribution.
 
 ## License
 

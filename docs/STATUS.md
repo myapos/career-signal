@@ -19,18 +19,17 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 
 ## Current snapshot
 
-- **Current phase:** Phase 0 — Architecture and compliance review
-- **Overall state:** In progress
-- **Last updated:** 2026-12-20
-- **Next gate:** Approve the MVP scope and proposed ADRs, resolve the remaining implementation-gating decisions, and explicitly authorize implementation.
-- **Implementation status:** Not started; no dependencies or application code have been added.
+- **Latest completed phase:** Phase 1 — Local data foundation
+- **Next phase:** Phase 2 — Provider ingestion and normalization
+- **Last updated:** 2026-12-21
+- **Next gate:** Verify idempotent ingestion, provider failure handling, and attribution in Phase 2.
 
 ## Phase summary
 
 | Phase | State | Started | Completed | Exit-gate evidence |
 |---|---|---:|---:|---|
-| 0 — Architecture and compliance review | In progress | 2026-12-20 | — | Initial documentation drafted; approval pending |
-| 1 — Local data foundation | Not started | — | — | — |
+| 0 — Architecture and compliance review | Complete | 2026-12-20 | 2026-12-20 | ADRs accepted and implementation explicitly approved |
+| 1 — Local data foundation | Complete | 2026-12-20 | 2026-12-21 | [Bootstrap, schema review, and CI evidence](#phase-1--local-data-foundation) |
 | 2 — Provider ingestion and normalization | Not started | — | — | — |
 | 3 — Deduplication and data quality | Not started | — | — | — |
 | 4 — Market intelligence | Not started | — | — | — |
@@ -67,7 +66,7 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 - [x] Select [Apache-2.0](../LICENSE) as the repository license.
 - [x] Approve host-only access initially and require sign-in for CV uploads and candidate profiles. Run the public demo separately with job data.
 - [x] Accept ADRs 0001–0004.
-- [ ] Explicitly approve the start of implementation.
+- [x] Explicitly approve the start of implementation.
 
 **Evidence**
 
@@ -77,17 +76,21 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 - [ADR index](adr/README.md)
 - [Repository guidance](../AGENTS.md)
 
-**Blockers:** Implementation is intentionally gated on the remaining review decisions above.
-
 ### Phase 1 — Local data foundation
 
-**State:** Not started
+**State:** Complete
 
 **Exit gate:** Empty-database bootstrap is reproducible; schema and retention review passes; CI runs without external credentials.
 
 **Planned outcomes:** Python workspace and quality tooling; local Supabase PostgreSQL and Studio; migrations; canonical/source/provenance schema; synthetic seed data; repository integration tests; logging and health checks.
 
-**Evidence:** None yet.
+**Evidence:** The [Compose setup](../compose.yaml) bootstrapped a fresh PostgreSQL volume. Running the migration and fictional seed twice passed the [SQL smoke check](../db/smoke.sql). Studio profile and database metadata endpoints both returned HTTP 200. The [CI workflow](../.github/workflows/database.yml) passed on both push and pull request for commit `d282a7f`, as shown in the PR #1 checks. GitGuardian was marked as a false positive for the Compose password environment reference.
+
+The [Python workspace](../pyproject.toml) adds Ruff, strict mypy, and pytest. Lint, formatting, and type checks passed locally. The [repository integration test](../tests/test_job_repository.py) passed against the seeded local PostgreSQL instance. CI also runs these checks.
+
+The repository reads provider observations and field provenance. The database readiness CLI reports migration readiness in a structured event without logging the connection URL. Ruff, mypy, both pytest checks, and the readiness command passed locally.
+
+**Schema and retention review:** The [initial migration](../db/migrations/0001_job_records.sql) separates canonical jobs and provider observations. Foreign keys tie each observation to a run from the same provider and each field provenance link to an observation for that canonical job. The schema persists normalized job fields, source and run metadata, provenance, and duplicate-decision evidence. Raw API bodies and full descriptions have no storage in this phase. Before live ingestion in Phase 2, enforce idempotency for retries while allowing observations from later runs, and verify provider permission for retained fields. Any future description cache must observe the approved 24-hour ceiling and stricter provider terms.
 
 ### Phase 2 — Provider ingestion and normalization
 
