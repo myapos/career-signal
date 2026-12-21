@@ -41,6 +41,8 @@ Documentation work in this phase includes:
 
 Read the task-specific project skill for [implementation](docs/skills/careersignal-implementation/SKILL.md), [testing](docs/skills/careersignal-testing/SKILL.md), or [code review](docs/skills/careersignal-review/SKILL.md) when doing that work.
 
+Fix confirmed, in-scope bugs during code review by default. Honor explicit read-only review requests.
+
 Use the specialized skills for [job-provider integrations](docs/skills/careersignal-provider-integration/SKILL.md), [Vue frontend features](docs/skills/careersignal-frontend/SKILL.md), and [architecture decision reviews](docs/skills/careersignal-architecture-review/SKILL.md) when relevant.
 
 Use [the commit skill](docs/skills/careersignal-commits/SKILL.md) when preparing commits. Keep each commit focused and use `type(scope): imperative summary`, with issue or ADR references where relevant.
