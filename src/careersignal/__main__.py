@@ -9,12 +9,21 @@ from uuid import UUID, uuid4
 
 import psycopg
 
-from careersignal.ingestion import ingest
-from careersignal.ingestion_repository import PostgresIngestionStore
+from careersignal.data_quality import quality_report
+from careersignal.dedup_evaluation import evaluate_deduplication
+from careersignal.dedup_repository import (
+    list_candidates,
+    materialize_current_jobs,
+    merge_pair,
+    record_verified_identity,
+    reverse_merge,
+    scan_candidates,
+)
 from careersignal.jobicy import JobicyProvider
 from careersignal.jooble import JoobleGreeceProvider
 from careersignal.provider_sync import synchronize
 from careersignal.providers import FictionalProvider, JobProvider
+from careersignal.read_models import current_jobs, job_detail, recent_runs
 from careersignal.remote_ok import RemoteOKProvider
 
 _ATTRIBUTION = {
@@ -134,7 +143,7 @@ def database_readiness(database_url: str | None) -> str:
             row = connection.execute(
                 "SELECT EXISTS ("
                 "SELECT 1 FROM careersignal.schema_migrations "
-                "WHERE version = 7)"
+                "WHERE version = 10)"
             ).fetchone()
             if not row or not row[0]:
                 return "schema_not_ready"
@@ -160,6 +169,65 @@ def database_readiness(database_url: str | None) -> str:
         return "database_check_failed"
 
 
+def _dedup_command(args: argparse.Namespace, database_url: str) -> int:
+    try:
+        with psycopg.connect(database_url, connect_timeout=3) as connection:
+            result: object
+            if args.command == "dedup-scan":
+                result = {
+                    "assessed": scan_candidates(connection, limit=args.limit)
+                }
+            elif args.command == "dedup-merge":
+                result = {
+                    "merge_event_id": merge_pair(
+                        connection, args.first, args.second
+                    )
+                }
+            elif args.command == "dedup-reverse":
+                reverse_merge(connection, args.event_id)
+                result = {"reversed_merge_event_id": args.event_id}
+            elif args.command == "quality-report":
+                result = quality_report(connection)
+            elif args.command == "canonicalize":
+                result = {
+                    "linked": materialize_current_jobs(
+                        connection, limit=args.limit
+                    )
+                }
+            elif args.command == "dedup-verify-identity":
+                record_verified_identity(
+                    connection,
+                    args.source_id,
+                    args.employer_id,
+                    args.evidence_url,
+                    requisition_id=args.requisition_id,
+                    employer_job_url=args.employer_job_url,
+                )
+                result = {"verified_source_id": args.source_id}
+            elif args.command == "jobs":
+                result = current_jobs(connection)
+            elif args.command == "job":
+                result = job_detail(connection, args.job_id)
+            elif args.command == "ingestion-runs":
+                result = recent_runs(connection)
+            else:
+                result = list_candidates(
+                    connection,
+                    limit=args.limit,
+                    offset=args.offset,
+                    pending_only=args.pending_only,
+                )
+        print(json.dumps(result, default=str))
+        return 0
+    except ValueError as error:
+        print(json.dumps({"error": str(error)}), file=sys.stderr)
+    except psycopg.Error:
+        print(
+            json.dumps({"error": "database_operation_failed"}), file=sys.stderr
+        )
+    return 1
+
+
 def main() -> int:
     """Dispatch local commands and return their process exit status."""
     parser = argparse.ArgumentParser(prog="python -m careersignal")
@@ -175,9 +243,47 @@ def main() -> int:
     subcommands.add_parser("provider-status")
     listings = subcommands.add_parser("provider-listings")
     listings.add_argument("provider", choices=_ATTRIBUTION)
+    scan = subcommands.add_parser("dedup-scan")
+    scan.add_argument("--limit", type=int, default=100)
+    candidates = subcommands.add_parser("dedup-candidates")
+    candidates.add_argument("--limit", type=int, default=100)
+    candidates.add_argument("--offset", type=int, default=0)
+    candidates.add_argument("--pending-only", action="store_true")
+    merge = subcommands.add_parser("dedup-merge")
+    merge.add_argument("first", type=UUID)
+    merge.add_argument("second", type=UUID)
+    reverse = subcommands.add_parser("dedup-reverse")
+    reverse.add_argument("event_id", type=int)
+    subcommands.add_parser("quality-report")
+    materialize = subcommands.add_parser("canonicalize")
+    materialize.add_argument("--limit", type=int, default=100)
+    evidence = subcommands.add_parser("dedup-verify-identity")
+    evidence.add_argument("source_id", type=UUID)
+    evidence.add_argument("--employer-id", required=True)
+    evidence.add_argument("--evidence-url", required=True)
+    evidence.add_argument("--requisition-id")
+    evidence.add_argument("--employer-job-url")
+    subcommands.add_parser("dedup-evaluate")
+    subcommands.add_parser("jobs")
+    job = subcommands.add_parser("job")
+    job.add_argument("job_id", type=UUID)
+    subcommands.add_parser("ingestion-runs")
     args = parser.parse_args()
 
+    if args.command == "dedup-evaluate":
+        print(json.dumps(evaluate_deduplication()))
+        return 0
     database_url = os.getenv("CAREERSIGNAL_DATABASE_URL")
+    if args.command.startswith("dedup-") or args.command in {
+        "quality-report",
+        "canonicalize",
+        "jobs",
+        "job",
+        "ingestion-runs",
+    }:
+        if not database_url:
+            parser.error("Set CAREERSIGNAL_DATABASE_URL")
+        return _dedup_command(args, database_url)
     if args.command in {"ingest", "provider-status", "provider-listings"}:
         if not database_url:
             parser.error("Set CAREERSIGNAL_DATABASE_URL")
@@ -264,11 +370,7 @@ def main() -> int:
             with psycopg.connect(
                 database_url, connect_timeout=3
             ) as connection:
-                result = ingest(
-                    FictionalProvider(),
-                    PostgresIngestionStore(connection),
-                    run_id,
-                )
+                result = synchronize(connection, FictionalProvider(), run_id)
         except (psycopg.Error, ValueError):
             print(
                 json.dumps(
@@ -282,11 +384,12 @@ def main() -> int:
                 {
                     "run_id": str(run_id),
                     "observations": result.observations,
-                    "already_completed": result.already_completed,
+                    "already_completed": result.status == "already_completed",
+                    "status": result.status,
                 }
             )
         )
-        return 0
+        return 0 if result.status in {"healthy", "already_completed"} else 1
 
     status = database_readiness(database_url)
     print(

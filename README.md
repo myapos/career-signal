@@ -2,7 +2,7 @@
 
 CareerSignal is a local-first, open-source career and job-market intelligence platform. Its long-term goal is to combine multi-source job discovery, explainable candidate matching, market analytics, and approval-gated career workflows in a production-quality reference implementation.
 
-**Under active development.** The local data foundation and provider ingestion phases are complete. Deduplication and data quality are next.
+**Under active development.** Milestone 1 is complete. Market intelligence is the next phase.
 
 ## Local database
 
@@ -60,6 +60,28 @@ For Jooble Greece, set your own `JOOBLE_GR_API_KEY` in the environment and run `
 Each successful non-preview run publishes a snapshot and leaves historical observations intact. An incomplete traversal publishes nothing. A search that exceeds the page budget returns `page_limit_reached`. Narrow the query before retrying. Ordinary failures leave the last complete snapshot visible as stale. Rate limits exclude the provider until a successful non-preview sync. The CLI shows any provider-specified retry deadline. An interrupted or failed traversal starts again from the first page.
 
 Listing output includes employment type and seniority where the provider supplies usable labels. Published salary is shown with its currency and pay interval when both are available. Missing or ambiguous fields are returned as `null`.
+
+### Deduplication and data quality
+
+Apply the current migrations and set `CAREERSIGNAL_DATABASE_URL` first. Run two fictional ingestions with different run IDs to create observations for a local deduplication demo.
+
+```sh
+uv run --env-file .env --no-sync python -m careersignal ingest-fictional
+uv run --env-file .env --no-sync python -m careersignal ingest-fictional
+uv run --env-file .env --no-sync python -m careersignal canonicalize
+uv run --env-file .env --no-sync python -m careersignal dedup-scan
+uv run --env-file .env --no-sync python -m careersignal dedup-candidates
+uv run --env-file .env --no-sync python -m careersignal jobs
+uv run --env-file .env --no-sync python -m careersignal ingestion-runs
+uv run --env-file .env --no-sync python -m careersignal quality-report
+uv run --no-sync python -m careersignal dedup-evaluate
+```
+
+Run `canonicalize` after syncing. It reuses a single compatible canonical job when a provider's stable listing ID matches and no conflicting evidence applies. Otherwise it creates a separate job. Each run processes up to 100 observations by default. Use `job JOB_UUID` to inspect source links and field provenance. Current job fields come from an eligible observation, with healthy providers preferred over stale ones.
+
+Use `dedup-candidates --pending-only --limit 25` to browse the review queue. Pass the returned `next_offset` as `--offset` to fetch the next page. Use the source UUIDs from a strong candidate with `dedup-merge FIRST_UUID SECOND_UUID`. The command moves the observations of one stable provider listing together and returns a merge event ID. Use `dedup-reverse EVENT_ID` to restore the prior links and follow any refresh links recorded after the merge. Reverse newer dependent merges first. Title, company, and location matches alone require review.
+
+For cross-provider matching, verify the identity on the employer's official site before recording it with `dedup-verify-identity SOURCE_UUID --employer-id EMPLOYER --evidence-url URL --requisition-id ID`. You can supply `--employer-job-url URL` in place of the requisition ID. Use the same employer ID for both observations. CareerSignal records the supplied source and uses the identity when scanning and merging.
 
 ## Product principles
 

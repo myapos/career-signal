@@ -19,10 +19,10 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 
 ## Current snapshot
 
-- **Latest completed phase:** Phase 2 — Provider ingestion and normalization
-- **Next phase:** Phase 3 — Deduplication and data quality
+- **Latest completed phase:** Phase 3 — Deduplication and data quality
+- **Next phase:** Phase 4 — Market intelligence
 - **Last updated:** 2026-12-21
-- **Next gate:** Start Phase 3 and verify conservative deduplication and data quality on synthetic fixtures.
+- **Next gate:** Verify the market dashboard against deterministic aggregates and source coverage disclosures.
 
 ## Phase summary
 
@@ -31,7 +31,7 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 | 0 — Architecture and compliance review | Complete | 2026-12-20 | 2026-12-20 | ADRs accepted and implementation explicitly approved |
 | 1 — Local data foundation | Complete | 2026-12-20 | 2026-12-21 | [Bootstrap, schema review, and CI evidence](#phase-1--local-data-foundation) |
 | 2 — Provider ingestion and normalization | Complete | 2026-12-21 | 2026-12-21 | [Live baseline syncs, regression tests, and CI](#phase-2--provider-ingestion-and-normalization) |
-| 3 — Deduplication and data quality | Not started | — | — | — |
+| 3 — Deduplication and data quality | Complete | 2026-12-21 | 2026-12-21 | [MVP demo, local regression tests, and CI](#phase-3--deduplication-and-data-quality) |
 | 4 — Market intelligence | Not started | — | — | — |
 | 5 — Candidate profile and matching | Not started | — | — | — |
 | 6 — Agentic workflows and evaluation | Not started | — | — | — |
@@ -122,13 +122,25 @@ The blanket one-hour wait was removed. The sync path honors provider-specified r
 
 ### Phase 3 — Deduplication and data quality
 
-**State:** Not started
+**State:** Complete
 
 **Exit gate:** Every MVP acceptance criterion in the PRD passes and the demonstration is reproducible from a clean checkout without a paid service.
 
 **Planned outcomes:** Staged duplicate detection; reversible decisions; labeled synthetic evaluation set; quality reporting; minimal read API or CLI.
 
-**Evidence:** None yet.
+**Evidence:** [Versioned pairwise rules](../src/careersignal/deduplication.py) separate strong identity, review-only metadata matches, and vetoes. [Labeled fictional cases](../tests/test_deduplication.py) cover shared identities, ambiguous matches, and distinct vacancies.
+
+The [deduplication repository](../src/careersignal/dedup_repository.py) persists evidence and records reversible merge events. The CLI can scan and list candidates, merge or reverse a confirmed pair, and show [initial quality counts](../src/careersignal/data_quality.py). Migration 8 and all 34 tests passed locally using the restricted application role.
+
+The CLI now materializes canonical jobs for unlinked current observations, stores operator-verified employer identity with its evidence URL, and reads current jobs, provenance, run history, and quality results. The [baseline evaluation](EVALUATION.md) measured 100% precision and 75% recall on eight fictional pairs.
+
+**MVP demo evidence:** A fresh source copy without local credentials or a virtual environment used a new Compose database and locked uv install. All nine migrations and the fictional seed replayed successfully. Readiness passed using the restricted role, all 36 tests passed, and the CLI demonstrated replay-safe ingestion, two canonical jobs, duplicate candidates, and quality reporting. No paid services or live provider credentials were used.
+
+**GitHub verification:** The Phase 3 pull request shows passing Database foundation checks for push and pull request events and a passing GitGuardian check for commit `50b4b3f`. Together with the local MVP demo and regression tests, this closes the Phase 3 exit gate.
+
+The staged review identified canonical IDs changing after an unchanged refresh and display fields surviving the exclusion of their provider. Both now have regression tests. Canonicalization reuses a compatible stable listing identity. Current list and detail fields and their provenance come from eligible observations. All 37 tests passed as the restricted database role.
+
+The follow-up review added [merge lineage tracking](../db/migrations/0010_merge_lineage.sql) and candidate pagination. Verified identity can be recorded after a listing refresh. A merge moves one provider listing's observation history together, and reversal restores its recorded members plus subsequent linked observations. Migration 10 imports the original member of older events. Refresh links created before lineage tracking have no recorded anchor. The local migration replay and 37 tests passed with the restricted role.
 
 ### Phase 4 — Market intelligence
 

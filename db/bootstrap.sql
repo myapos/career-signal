@@ -56,4 +56,25 @@ SELECT NOT EXISTS (
     \ir migrations/0007_application_role.sql
     INSERT INTO careersignal.schema_migrations (version) VALUES (7);
 \endif
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 8
+) AS apply_v8 \gset
+\if :apply_v8
+    \ir migrations/0008_deduplication_operations.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (8);
+\endif
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 9
+) AS apply_v9 \gset
+\if :apply_v9
+    \ir migrations/0009_verified_identity.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (9);
+\endif
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 10
+) AS apply_v10 \gset
+\if :apply_v10
+    \ir migrations/0010_merge_lineage.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (10);
+\endif
 COMMIT;
