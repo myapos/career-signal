@@ -11,6 +11,9 @@ ADRs capture consequential decisions and their trade-offs. Proposed records are 
 | [0003](0003-source-records-and-canonical-jobs.md) | Accepted | Separate source observations from canonical jobs |
 | [0004](0004-deterministic-conservative-deduplication.md) | Accepted | Use staged, conservative, explainable deduplication |
 | [0005](0005-job-provider-access.md) | Accepted | Allow operator-managed provider credentials and evaluate EuroJobs for broader EU coverage |
+| [0006](0006-market-breakdown-title-evidence.md) | Accepted | Use canonical job title evidence for Phase 4 role and skill breakdowns |
+| [0007](0007-provider-reported-geographic-eligibility.md) | Accepted | Keep provider-reported applicant eligibility separate from location |
+| [0008](0008-comparable-published-pay.md) | Accepted | Compare published salary minimums within currency and pay period |
 
 ## Template
 

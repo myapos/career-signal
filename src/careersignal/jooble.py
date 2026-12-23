@@ -46,11 +46,12 @@ class JoobleGreeceProvider:
         """Fetch one result page and calculate the next page cursor."""
         page = int(cursor) if cursor is not None else 1
         url = f"https://gr.jooble.org/api/{quote(self._key, safe='')}"
+        page_size = 20
         request = {
             "keywords": self._keywords,
             "location": "Greece",
             "page": page,
-            "ResultOnPage": 20,
+            "ResultOnPage": page_size,
         }
         response = self._post(url, json.dumps(request).encode())
         if response.status == 429:
@@ -71,6 +72,9 @@ class JoobleGreeceProvider:
             or total < 0
         ):
             raise ProviderError("Invalid Jooble page metadata")
+        expected = max(0, min(page_size, total - (page - 1) * page_size))
+        if len(records) != expected:
+            raise ProviderError("Incomplete Jooble page")
         jobs = []
         for value in records:
             if not isinstance(value, dict):
@@ -83,13 +87,16 @@ class JoobleGreeceProvider:
             )
             if type(identifier) is not int or not (
                 isinstance(title, str)
-                and isinstance(company, str)
+                and (company is None or isinstance(company, str))
                 and isinstance(link, str)
             ):
                 raise ProviderError("Invalid Jooble listing")
             address = urlsplit(link)
             if address.scheme != "https" or address.netloc != "gr.jooble.org":
                 raise ProviderError("Invalid Jooble Greece listing URL")
+            # The canonical job model requires an identified employer.
+            if company is None or not company.strip():
+                continue
             location = value.get("location")
             jobs.append(
                 ProviderJob(
@@ -103,7 +110,5 @@ class JoobleGreeceProvider:
                     ),
                 )
             )
-        has_more = page * 20 < total
-        if has_more and len(records) != 20:
-            raise ProviderError("Incomplete Jooble page")
+        has_more = page * page_size < total
         return ProviderPage(tuple(jobs), str(page + 1) if has_more else None)

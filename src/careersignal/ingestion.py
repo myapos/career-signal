@@ -89,6 +89,9 @@ def collect_jobs(
                     location=" ".join(job.location.split())
                     if job.location
                     else None,
+                    eligibility=(
+                        " ".join((job.eligibility or "").split()) or None
+                    ),
                 ),
             )
         cursor = page.next_cursor

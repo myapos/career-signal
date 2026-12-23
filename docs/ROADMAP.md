@@ -56,6 +56,7 @@ Execution progress is maintained separately in [STATUS.md](STATUS.md). The roadm
 
 **Outcomes**
 
+- Refactor the Vue dashboard before adding market breakdowns and refresh controls. Make `App.vue` the page shell and organize job browsing (filters, results, and source evidence), market views, and provider coverage into feature folders and focused components. Move typed API requests and response types into a shared API module. Keep view-local state with the component that owns it and verify existing behavior with browser smoke tests.
 - Deterministic aggregate tables/queries using canonical job counts.
 - Vue shell and dashboard for skills, roles, seniority, work policy, companies, freshness, and source coverage.
 - Salary views only when sample size and normalization quality meet defined thresholds.
@@ -102,7 +103,7 @@ Execution progress is maintained separately in [STATUS.md](STATUS.md). The roadm
 - Evidence-grounded cover-letter/CV-tailoring/email drafts with versioned attachments.
 - n8n schedules for ingestion, company monitoring, personalized alerts, weekly reports, notifications, email integrations, and follow-up reminders through stable APIs; exported workflows remain version controlled.
 - Approval-gated, idempotent email or other external integrations with dry-run defaults.
-- User settings for notification preferences, schedules, watchlists, provider/model configuration, privacy/fallback policy, and data retention.
+- User settings for notification preferences, schedules, watchlists, provider/model configuration (including ingestion page budgets), privacy/fallback policy, and data retention.
 
 **Exit gate:** duplicate execution tests, approval audit trail, and simulated failure recovery pass.
 

@@ -1,0 +1,137 @@
+:root {
+  color-scheme: light;
+  --text: #172b35;
+  --muted: #43565d;
+  --background: #f0f3f1;
+  --surface: #fff;
+  --border: #d5dfda;
+  --control-border: #738888;
+  --button: #1c5755;
+  --button-text: #fff;
+  --disabled: #e0e8e5;
+  --disabled-text: #405351;
+  --accent: #145650;
+  --focus: #ae5700;
+  --error-icon: #b42318;
+  --header: #12363a;
+  --header-text: #fff;
+  --header-muted: #d3e6e2;
+  font-family: "Inter Variable", system-ui, sans-serif;
+  color: var(--text);
+  background: var(--background);
+  line-height: 1.5;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --text: #e4eee9;
+  --muted: #b6c8c0;
+  --background: #101b1c;
+  --surface: #192728;
+  --border: #394d49;
+  --control-border: #869c94;
+  --button: #9cdbc7;
+  --button-text: #102a25;
+  --disabled: #263c38;
+  --disabled-text: #b3c5bf;
+  --accent: #a4e1cf;
+  --focus: #ffc184;
+  --error-icon: #ff9a90;
+  --header: #122e31;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+h1,
+h2,
+h3,
+p {
+  margin-block: 0 0.65rem;
+}
+h1 {
+  font-size: clamp(2rem, 5vw, 3.25rem);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+.panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: clamp(1rem, 3vw, 1.6rem);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+}
+input,
+select,
+button {
+  font: inherit;
+  border: 1px solid var(--control-border);
+  border-radius: 0.3rem;
+  padding: 0.45rem 0.7rem;
+}
+input,
+select {
+  min-width: 0;
+  background: var(--surface);
+  color: var(--text);
+}
+input {
+  flex: 1;
+}
+button {
+  cursor: pointer;
+  color: var(--button-text);
+  background: var(--button);
+}
+button:disabled {
+  cursor: default;
+  color: var(--disabled-text);
+  background: var(--disabled);
+}
+:is(button, a, summary):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+:is(input, select, textarea):focus-visible {
+  outline: none;
+  border-color: var(--focus);
+}
+a,
+.job-link {
+  color: var(--accent);
+}
+.job-link {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  text-decoration: underline;
+  font-weight: 600;
+}
+dl {
+  margin: 0;
+  font-size: 0.9rem;
+}
+dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.15rem 1rem;
+}
+dd {
+  margin: 0;
+}
+@media (max-width: 30rem) {
+  button:not(.detail-close),
+  input,
+  select {
+    min-height: 44px;
+  }
+  .job-link {
+    min-height: 0;
+  }
+}
+
+.breakdown-note { color: var(--muted); font-size: .9rem; }

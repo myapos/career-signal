@@ -6,6 +6,24 @@ CareerSignal is a self-hosted application for technology-job intelligence and pe
 
 This document separates the long-term product vision from the first deliverable. The product is for personal use and portfolio demonstration, not multi-tenant commercial SaaS.
 
+### Feature inventory
+
+**Supported** describes features available in the current self-hosted application. **Planned** describes approved product scope. See the [roadmap](ROADMAP.md) for phase placement and the [status page](STATUS.md) for progress and verification.
+
+| Area | Supported today | Planned |
+|---|---|---|
+| Job sources and refresh | Jobicy, Remote OK, and opt-in Jooble Greece with an operator-provided key. The local sync command and local dashboard refresh run providers in parallel, show outcomes, and link eligible listings to canonical jobs. Jobs and Market automatically start the first sync for the local API process. Local operators can also configure unattended refresh through an environment setting. | **Phase 7:** Provider settings, schedules, alerts, and n8n automation. |
+| Job search and filters | Search title or company, paginate results, and combine filters for company, role title, skill in title, provider, location, work policy, seniority, employment type, observation age, and published pay by currency and period with an optional minimum. Pay filters compare matching currencies and pay periods. The Eligible locations filter is separate from listed location and uses explicit Jobicy labels. | **Phase 5:** Personalized ranking based on a reviewed candidate profile. |
+| Job identity and evidence | Canonical job records link back to provider listings. Job details show the latest source links and observation history. The CLI supports reviewing duplicate candidates, applying verified merges, and reversing them. | **Phase 7:** Save jobs and connect them to application history. |
+| Market intelligence | Deterministic work-policy, seniority, company, role-title, and title-based skill breakdowns with sample size, observation windows, and links to matching jobs. Select multiple breakdowns to compare their tables. Published pay shows coverage and source mix by currency and pay period, with median and range of published minimums for groups of at least five jobs. Each group links to its jobs. Provider coverage shows health, freshness, retry timing when available, and missing fields. | Additional trends, comparisons, and charts follow the roadmap and evidence requirements. |
+| Company watchlist | Save companies from job details, reopen their current listings, and remove saved companies. The list persists in the current browser. | Refresh controls and notifications follow the roadmap. |
+| Dashboard | Separate Jobs, Market, and Watchlist pages, responsive layouts, and a light/dark setting. Drill-down filters are shareable through the URL. | Broader layout improvements can follow future UI/UX reviews. |
+| Candidate and career intelligence | Planned. | **Phase 5:** Local CV import, editable evidence-grounded profiles, explainable matching, skill gaps, career planning, and one- and two-year skill-investment scenarios. |
+| AI assistance | Planned. | **Phase 6:** A capability-aware LLM gateway, local Ollama by default, opt-in eligible OpenRouter fallback, grounded assistance, bounded LangGraph workflows, and evaluations. |
+| Applications and automation | Planned. | **Phase 7:** Saved jobs, application tracking, evidence-grounded drafts, version-controlled automations, alerts, and approval-gated external actions. |
+
+Current provider snapshots include remote feeds and query-scoped Greek results. Broader EU and onsite/hybrid coverage remain rollout goals. Skill breakdowns count explicit title mentions in the current dataset. These limits apply when interpreting the results.
+
 ## 2. Problem
 
 Job data is fragmented, inconsistent, duplicated, and short-lived. Existing discovery tools rarely explain why a role matches a candidate, while market summaries often obscure sampling bias. CareerSignal should create a trustworthy local dataset, show its coverage limits, and derive reproducible insights before adding generative AI.
@@ -90,7 +108,7 @@ The initial provider portfolio is sufficient for Milestone 1. Broader EU onsite 
 - A quality report shows record counts, freshness, missing-field rates, and deduplication outcomes by source.
 - Retention behavior is documented and testable.
 
-## 7. Later releases
+## 7. Planned product features
 
 - **Market intelligence:** deterministic aggregates, dataset caveats, ECharts/D3 dashboard, coverage and freshness.
 - **Candidate intelligence:** local PDF/DOCX parsing, reviewed structured profile, explainable matching, skill gaps, simulations.
@@ -98,9 +116,9 @@ The initial provider portfolio is sufficient for Milestone 1. Broader EU onsite 
 - **Automation:** n8n for schedules and integrations, not reasoning or duplicate business logic.
 - **Applications:** saved roles, statuses, grounded drafts, reminders, explicit approval and idempotent external actions.
 
-### Planned feature coverage for later phases
+### Feature requirements by area
 
-The following features are approved product scope. They are `Planned`, not abandoned; their phase placement in the roadmap controls implementation order.
+These requirements describe the intended capabilities as each area matures. The feature inventory above identifies what is available today. The roadmap controls implementation order.
 
 - **Job discovery and search:** user-configurable providers, company watchlists, scheduled and on-demand discovery, and filters for title, skills, company, location, seniority, salary, employment type, work policy, geographic eligibility, source, and freshness. Results expose original links, contributing source records, saved-job state, and personalized ranking when a reviewed candidate profile exists.
 - **Market intelligence and visualization:** canonical-job counts, companies, skills, roles, seniority, locations, work policies, employment types, published salary distributions, historical trends, emerging skills, hiring activity, co-occurrence, technology-stack groupings, comparisons, coverage and freshness. Views include accessible tables and justified interactive charts with filters, tooltips, and drill-down to underlying jobs.

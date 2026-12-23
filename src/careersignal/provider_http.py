@@ -1,11 +1,13 @@
 """Bounded HTTP transport shared by job adapters."""
 
+import asyncio
 import json
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
-from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+import httpx
 
 from careersignal.providers import ProviderError
 
@@ -31,39 +33,54 @@ class HttpResponse:
     retry_after: str | None = None
 
 
-class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(
-        self,
-        req: Request,
-        fp: object,
-        code: int,
-        msg: str,
-        headers: object,
-        newurl: str,
-    ) -> None:
-        return None
+# HTTPX's informational request log includes the URL, which may contain a key.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 def request_json(url: str, data: bytes | None = None) -> HttpResponse:
-    """Request JSON with a timeout and without following redirects."""
-    headers = {"Accept": "application/json", "User-Agent": "CareerSignal/0.1"}
+    """Request JSON with fast address fallback and an overall deadline."""
+    try:
+        return asyncio.run(_request_json(url, data))
+    except (httpx.HTTPError, TimeoutError, OSError):
+        raise ProviderError("Provider request failed") from None
+
+
+async def _request_json(url: str, data: bytes | None) -> HttpResponse:
+    headers = {
+        "Accept": "application/json",
+        "Accept-Encoding": "identity",
+        "User-Agent": "CareerSignal/0.1",
+    }
     if data is not None:
         headers["Content-Type"] = "application/json"
-    request = Request(url, data=data, headers=headers)
-    try:
-        with build_opener(_NoRedirect()).open(request, timeout=10) as response:
+    async with (
+        asyncio.timeout(10),
+        httpx.AsyncClient(follow_redirects=False) as client,
+    ):
+        async with client.stream(
+            "GET" if data is None else "POST",
+            url,
+            content=data,
+            headers=headers,
+        ) as response:
+            content_type = response.headers.get("content-type", "")
+            body = bytearray()
+            if response.status_code == 200:
+                encoding = response.headers.get("content-encoding", "identity")
+                if encoding.strip().lower() != "identity":
+                    raise ProviderError(
+                        "Unsupported provider response encoding"
+                    )
+                async for chunk in response.aiter_raw(chunk_size=65536):
+                    body.extend(chunk)
+                    if len(body) > MAX_RESPONSE_BYTES:
+                        raise ProviderError("Provider response is too large")
             return HttpResponse(
-                response.status,
-                response.headers.get_content_type(),
-                response.read(MAX_RESPONSE_BYTES + 1),
+                response.status_code,
+                content_type.partition(";")[0].strip().lower(),
+                bytes(body),
+                response.headers.get("retry-after"),
             )
-    except HTTPError as error:
-        with error:
-            return HttpResponse(
-                error.code, "", b"", error.headers.get("Retry-After")
-            )
-    except (URLError, OSError):
-        raise ProviderError("Provider request failed") from None
 
 
 def parse_json(response: HttpResponse) -> object:

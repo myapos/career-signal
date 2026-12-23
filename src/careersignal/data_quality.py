@@ -14,6 +14,9 @@ def quality_report(
             SELECT provider_id, provider_status, count(*) AS observations,
                    count(*) FILTER (WHERE location_text IS NULL)
                        AS missing_location,
+                   count(*) FILTER (WHERE eligibility_text IS NULL
+                       OR lower(btrim(eligibility_text)) IN ('', 'unknown'))
+                       AS missing_eligibility,
                    count(*) FILTER (WHERE salary_currency IS NULL)
                        AS missing_salary,
                    max(observed_at) AS latest_observation

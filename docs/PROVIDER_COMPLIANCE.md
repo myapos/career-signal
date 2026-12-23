@@ -136,7 +136,7 @@ Jobicy expressly permits products, research tools, AI applications, aggregators,
 Controls:
 
 - Credit Jobicy for every displayed record and keep the free API's Jobicy application URL.
-- Jobicy documents 30 requests per second per IP across its Jobs API endpoints with a limited burst allowance. Pace cursor requests within that limit and honor `Retry-After` on HTTP 429.
+- Jobicy asks clients to leave at least one second between requests from the same IP. Space cursor requests accordingly and honor `Retry-After` on HTTP 429.
 - Do not present Jobicy listings as CareerSignal's own postings.
 - Regularly synchronize status/expiry even though no fixed retention limit is imposed.
 - Treat direct ATS URLs as a separate commercial API capability, not a free feature.

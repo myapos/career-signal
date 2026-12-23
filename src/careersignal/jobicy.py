@@ -14,6 +14,7 @@ from careersignal.job_metadata import (
 from careersignal.provider_http import (
     MAX_RESPONSE_BYTES,
     HttpResponse,
+    ProviderHttpError,
     request_json,
     retry_boundary,
 )
@@ -64,13 +65,13 @@ def _parse_job(value: object) -> ProviderJob:
             raise JobicyError("Invalid Jobicy listing link")
     except ValueError:
         raise JobicyError("Invalid Jobicy listing link") from None
-    location = value.get("jobGeo")
+    eligibility = value.get("jobGeo")
     return ProviderJob(
         str(identifier),
         title,
         company,
         link,
-        location=location if isinstance(location, str) else None,
+        eligibility=eligibility if isinstance(eligibility, str) else None,
         work_policy="remote",
         employment_type=normalize_employment_type(value.get("jobType")),
         seniority=normalize_seniority(value.get("jobLevel")),
@@ -116,7 +117,7 @@ class JobicyProvider:  # pylint: disable=too-few-public-methods
                 retry_boundary(response.retry_after, self._now())
             )
         if response.status != 200:
-            raise JobicyError(f"Jobicy returned HTTP {response.status}")
+            raise ProviderHttpError(response.status)
         if (
             response.content_type != "application/json"
             or len(response.body) > MAX_RESPONSE_BYTES

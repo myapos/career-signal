@@ -77,4 +77,11 @@ SELECT NOT EXISTS (
     \ir migrations/0010_merge_lineage.sql
     INSERT INTO careersignal.schema_migrations (version) VALUES (10);
 \endif
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 11
+) AS apply_v11 \gset
+\if :apply_v11
+    \ir migrations/0011_geographic_eligibility.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (11);
+\endif
 COMMIT;
