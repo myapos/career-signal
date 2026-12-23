@@ -2,6 +2,9 @@ import type { BreakdownField } from '@/features/market/types/marketBreakdownQuer
 import type { MarketBucket } from '@/api/types/responses'
 
 export function breakdownJobsUrl(bucket: MarketBucket) {
+  if (bucket.dimension === 'role') {
+    return '/?' + new URLSearchParams({ role_family: bucket.value })
+  }
   return '/?' + new URLSearchParams({ [bucket.dimension]: bucket.label ?? bucket.value })
 }
 
@@ -9,8 +12,8 @@ export const dimensions = [
   { field: 'work_policy', label: 'Work policy', filter: 'Work policy' },
   { field: 'seniority', label: 'Seniority', filter: 'Seniority' },
   { field: 'company', label: 'Top 10 companies', filter: 'Company' },
-  { field: 'role', label: 'Top 10 role titles', filter: 'Role title' },
-  { field: 'skill', label: 'Top 10 skills in job titles', filter: 'Skill' },
+  { field: 'role', label: 'Top 10 role groups', filter: 'Role group' },
+  { field: 'skill', label: 'Top 10 skills', filter: 'Skill' },
 ] as const
 export const options = [...dimensions, { field: 'salary', label: 'Published pay' }] as const
 

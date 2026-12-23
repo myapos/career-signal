@@ -54,10 +54,9 @@ onMounted(() => dialog.value?.showModal())
   background: rgb(0 0 0 / 55%);
 }
 .detail-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   gap: 0.5rem 1rem;
   margin-bottom: 1rem;
 }

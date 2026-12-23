@@ -25,6 +25,7 @@ from careersignal.read_models import (
     job_detail,
     market_breakdowns,
     market_salary_groups,
+    market_skill_relationships,
 )
 from careersignal.refresh import RefreshCoordinator, RefreshRun
 
@@ -110,7 +111,9 @@ def jobs(
     q: Annotated[str, Query(max_length=120)] = "",
     company: str = "",
     role: str = "",
+    role_family: str = "",
     skill: Annotated[str, Query(max_length=80)] = "",
+    skill_with: Annotated[str, Query(max_length=80)] = "",
     provider: Annotated[str, Query(max_length=80)] = "",
     location: Annotated[str, Query(max_length=120)] = "",
     eligibility: str = "",
@@ -131,7 +134,9 @@ def jobs(
             q,
             company,
             role,
+            role_family,
             skill,
+            skill_with,
             provider,
             location,
             eligibility,
@@ -156,7 +161,9 @@ def jobs(
         search=search,
         company=company.strip(),
         role=role.strip(),
+        role_family=role_family.strip(),
         skill=skill.strip(),
+        skill_with=skill_with.strip(),
         provider=provider.strip(),
         location=location.strip(),
         eligibility=eligibility.strip(),
@@ -198,6 +205,7 @@ def market_summary(database: ReadDatabase) -> dict[str, object]:
     return {
         **quality_report(database),
         "breakdowns": market_breakdowns(database),
+        "skill_relationships": market_skill_relationships(database),
         "salary": {
             "minimum_sample": SALARY_SAMPLE_MINIMUM,
             "groups": market_salary_groups(database),

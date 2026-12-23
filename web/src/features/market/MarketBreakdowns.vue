@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { useMarketBreakdowns } from '@/features/market/utils/useMarketBreakdowns'
 import type { MarketBucket, Provider, SalarySummary } from '@/api/types/responses'
 import { breakdownJobsUrl, options } from '@/features/market/utils/marketBreakdownQuery'
-import { useBreakdownSelection } from '@/features/market/utils/useBreakdownSelection'
-import { bucketLabel, buildBreakdownSections } from '@/features/market/utils/marketBreakdownSections'
+import { bucketLabel } from '@/features/market/utils/marketBreakdownSections'
 import MarketSalary from '@/features/market/MarketSalary.vue'
+import MarketBreakdownBars from '@/features/market/MarketBreakdownBars.vue'
 
 const props = defineProps<{
   buckets: MarketBucket[]
@@ -12,8 +12,8 @@ const props = defineProps<{
   salary?: SalarySummary
   providers?: Provider[]
 }>()
-const selected = useBreakdownSelection()
-const sections = computed(() => buildBreakdownSections(props.buckets, selected.value))
+const { selected, display, sections } = useMarketBreakdowns(() => props.buckets)
+const rankedFields = ['company', 'role', 'skill']
 </script>
 
 <template>
@@ -30,52 +30,69 @@ const sections = computed(() => buildBreakdownSections(props.buckets, selected.v
         </label>
       </div>
     </fieldset>
+    <fieldset v-if="sampleSize > 0 && sections.some((section) => section.rows.length)" class="breakdown-picker">
+      <legend>Breakdown view</legend>
+      <div class="breakdown-options">
+        <label><input v-model="display" type="radio" name="breakdown-view" value="chart"> Chart</label>
+        <label><input v-model="display" type="radio" name="breakdown-view" value="table"> Table</label>
+      </div>
+    </fieldset>
     <p v-if="sampleSize > 0 && !buckets.length && !salary">No breakdown data is available.</p>
-    <p v-else-if="sampleSize > 0 && !selected.length">Select a breakdown to see its table.</p>
+    <p v-else-if="sampleSize > 0 && !selected.length">Select a breakdown to see its data.</p>
     <div v-else-if="sampleSize > 0" class="breakdown-grid">
       <section
         v-for="section in sections"
         :key="section.field"
         class="panel breakdown-card"
+        :class="{ 'breakdown-wide': display === 'chart' && rankedFields.includes(section.field) }"
         :aria-labelledby="`breakdown-${section.field}`"
       >
         <h3 :id="`breakdown-${section.field}`">{{ section.label }}</h3>
-        <p v-if="section.field === 'role'" class="breakdown-note">
-          Counts group exact job titles and ignore differences in capitalization.
-        </p>
         <p v-if="section.field === 'skill'" class="breakdown-note">
-          Counts cover explicit mentions in job titles. A job can count toward several skills.
+          Counts cover explicit mentions in titles and available descriptions. A job can count toward several skills.
+        </p>
+        <p v-if="section.field === 'seniority'" class="breakdown-note">
+          When provider seniority is missing or unknown, clear title markers such as (Senior), [Jr.], or Mid-Level supply the level. Ambiguous titles remain Unknown.
         </p>
         <p v-if="section.sharedWindow" :id="`observed-${section.field}`" class="breakdown-note">
           Observed {{ section.sharedWindow }}
         </p>
         <p v-if="!section.rows.length">No data available.</p>
-        <table
-          v-else
-          :aria-labelledby="`breakdown-${section.field}`"
-          :aria-describedby="section.sharedWindow ? `observed-${section.field}` : undefined"
-        >
-          <thead>
-            <tr>
-              <th scope="col">{{ section.filter }}</th>
-              <th scope="col" class="breakdown-count">Jobs</th>
-              <th v-if="!section.sharedWindow" scope="col">Observed</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="{ bucket, observed } in section.rows" :key="bucket.value">
-              <th scope="row">
-                <a
-                  class="job-link"
-                  :href="breakdownJobsUrl(bucket)"
-                  :aria-label="`Browse ${bucket.jobs} ${bucket.jobs === 1 ? 'job' : 'jobs'} · ${section.filter}: ${bucketLabel(bucket)}`"
-                >{{ bucketLabel(bucket) }}</a>
-              </th>
-              <td class="breakdown-count">{{ bucket.jobs.toLocaleString() }}</td>
-              <td v-if="!section.sharedWindow">{{ observed }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <Transition v-else name="breakdown-view" mode="out-in">
+          <MarketBreakdownBars
+            v-if="display === 'chart'"
+            :rows="section.rows"
+            :sample-size="sampleSize"
+            :shared-window="section.sharedWindow"
+            :ranked="rankedFields.includes(section.field)"
+          />
+          <table
+            v-else
+            :aria-labelledby="`breakdown-${section.field}`"
+            :aria-describedby="section.sharedWindow ? `observed-${section.field}` : undefined"
+          >
+            <thead>
+              <tr>
+                <th scope="col">{{ section.filter }}</th>
+                <th scope="col" class="breakdown-count">Jobs</th>
+                <th v-if="!section.sharedWindow" scope="col">Observed</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="{ bucket, observed } in section.rows" :key="bucket.value">
+                <th scope="row">
+                  <a
+                    class="job-link"
+                    :href="breakdownJobsUrl(bucket)"
+                    :aria-label="`Browse ${bucket.jobs} ${bucket.jobs === 1 ? 'job' : 'jobs'} · ${section.filter}: ${bucketLabel(bucket)}`"
+                  >{{ bucketLabel(bucket) }}</a>
+                </th>
+                <td class="breakdown-count">{{ bucket.jobs.toLocaleString() }}</td>
+                <td v-if="!section.sharedWindow">{{ observed }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </Transition>
       </section>
       <MarketSalary
         v-if="selected.includes('salary')"
@@ -129,6 +146,19 @@ const sections = computed(() => buildBreakdownSections(props.buckets, selected.v
   gap: 1rem;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .breakdown-view-enter-active,
+  .breakdown-view-leave-active {
+    transition: opacity 140ms ease;
+  }
+
+  .breakdown-view-enter-from,
+  .breakdown-view-leave-to {
+    opacity: 0;
+  }
+}
+
+.breakdown-wide { grid-column: 1 / -1; }
 .breakdown-card table { width: 100%; border-collapse: collapse; }
 .breakdown-card th, .breakdown-card td {
   padding: .5rem .3rem;

@@ -1,31 +1,21 @@
 <script setup lang="ts">
+import { useDashboard } from '@/utils/useDashboard'
 import LoadingRows from '@/shared/LoadingRows.vue'
 import RetryAlert from '@/shared/RetryAlert.vue'
-import { onMounted, ref } from 'vue'
 import RefreshControls from '@/features/refresh/RefreshControls.vue'
-import { useMarketData } from '@/features/market/utils/useMarketData'
 import JobBrowser from '@/features/jobs/JobBrowser.vue'
 import MarketBreakdowns from '@/features/market/MarketBreakdowns.vue'
+import MarketAdvancedStats from '@/features/market/MarketAdvancedStats.vue'
 import MarketSummary from '@/features/market/MarketSummary.vue'
 import ProviderCoverage from '@/features/market/ProviderCoverage.vue'
 import ThemeToggle from '@/features/theme/ThemeToggle.vue'
 import CompanyWatchlist from '@/features/watchlist/CompanyWatchlist.vue'
 
-const { summary, providers, marketError, loadMarket } = useMarketData()
-const refreshRevision = ref(0)
-
-function refreshDashboard() {
-  refreshRevision.value++
-  void loadMarket()
-}
-const path = window.location.pathname.replace(/\/$/, '')
-const isMarket = path === '/market'
-const isWatchlist = path === '/watchlist'
-document.title = `CareerSignal · ${isWatchlist ? 'Watchlist' : isMarket ? 'Market' : 'Jobs'}`
-
-onMounted(() => {
-  if (!isWatchlist) void loadMarket()
-})
+const {
+  summary, providers, marketError, loadMarket, refreshRevision,
+  refreshDashboard, isMarket, isWatchlist, title,
+} = useDashboard(window.location.pathname)
+document.title = title
 </script>
 
 <template>
@@ -60,15 +50,23 @@ onMounted(() => {
     </RetryAlert>
 
     <div v-if="isMarket" class="workspace">
-      <MarketBreakdowns
-        v-if="summary"
-        :buckets="summary.breakdowns ?? []"
-        :salary="summary.salary"
-        :providers="providers"
-        :sample-size="summary.current_totals.canonical_jobs"
-      />
-      <div v-else-if="!marketError" class="panel">
-        <LoadingRows label="Loading market breakdowns…" />
+      <div class="market-content">
+        <MarketBreakdowns
+          v-if="summary"
+          :buckets="summary.breakdowns ?? []"
+          :salary="summary.salary"
+          :providers="providers"
+          :sample-size="summary.current_totals.canonical_jobs"
+        />
+        <div v-else-if="!marketError" class="panel">
+          <LoadingRows label="Loading market breakdowns…" />
+        </div>
+        <MarketAdvancedStats
+          v-if="summary"
+          :buckets="summary.breakdowns ?? []"
+          :sample-size="summary.current_totals.canonical_jobs"
+          :relationships="summary.skill_relationships"
+        />
       </div>
       <ProviderCoverage :providers="providers" :summary="summary" :market-error="marketError" />
     </div>
@@ -105,7 +103,6 @@ onMounted(() => {
   align-items: center;
   gap: .55rem;
   color: var(--header-text);
-  text-decoration: none;
   white-space: nowrap;
 }
 .brand img {
@@ -135,6 +132,8 @@ main {
   align-items: start;
 }
 
+.market-content { display: grid; gap: 1rem; min-width: 0; }
+
 .page-nav {
   display: flex;
   flex-wrap: wrap;
@@ -144,14 +143,12 @@ main {
   padding: .3rem .6rem;
   color: var(--header-text);
   border-radius: .3rem;
-  text-decoration: none;
 }
 .page-nav a[aria-current="page"] {
   color: var(--header);
   background: var(--header-muted);
   font-weight: 650;
 }
-.page-nav a:hover { text-decoration: underline; }
 .watchlist-page { max-width: 62rem; }
 
 @media (max-width: 52rem) {

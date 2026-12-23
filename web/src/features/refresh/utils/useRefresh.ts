@@ -161,5 +161,9 @@ export function useRefresh(onFinished: () => void) {
     clearTimeout(timer)
   })
 
-  return { run, error, busy, startingFirstSync, syncNow, toast, toastSeverity, dismissToast }
+  const detailsOpen = ref(false)
+  const hasIssue = computed(() => Boolean(error.value) ||
+    run.value?.status === 'partial' || run.value?.status === 'failed')
+
+  return { run, error, busy, startingFirstSync, syncNow, toast, toastSeverity, dismissToast, detailsOpen, hasIssue }
 }

@@ -1,17 +1,16 @@
 <script setup lang="ts">
+import { useJobBrowserView } from '@/features/jobs/utils/useJobBrowserView'
 import LoadingRows from '@/shared/LoadingRows.vue'
 import { ChevronLeft, ChevronRight, FilterX, Info } from '@lucide/vue'
 import IconButton from '@/shared/IconButton.vue'
 import RetryAlert from '@/shared/RetryAlert.vue'
-import { computed, onMounted, ref, watch } from "vue";
+import { ref } from "vue";
 import type { Provider } from "@/api/types/responses";
 import { listingText } from "@/shared/utils/display";
 import JobEvidence from "@/features/jobs/JobEvidence.vue";
 import JobFilters from "@/features/jobs/JobFilters.vue";
-import { jobFilterDescription } from "@/features/jobs/utils/jobFilterDescription";
-import { useJobBrowserActions } from "@/features/jobs/utils/useJobBrowserActions";
 import { publishedPay } from "@/features/jobs/utils/publishedPay";
-import { jobPageSize, useJobBrowser } from "@/features/jobs/utils/useJobBrowser";
+import { jobPageSize } from "@/features/jobs/utils/useJobBrowser";
 
 const props = defineProps<{
   providers?: Provider[];
@@ -21,17 +20,10 @@ const props = defineProps<{
 }>();
 const heading = ref<HTMLHeadingElement>();
 const {
-  page, query, displayedQuery, canClear, offset, requestedOffset,
-  jobsLoading, jobsError, loadJobs, applyQuery,
-} = useJobBrowser(window.location.search);
-const activeFilters = computed(() => jobFilterDescription(displayedQuery.value, props.providers));
-const noCurrentJobs = computed(() => props.currentJobCount === 0 ||
-  (props.currentJobCount === undefined && !activeFilters.value.length));
-const { selectedJob, openDetails, closeDetails, changePage, search, clearFilters } =
-  useJobBrowserActions(heading, query, loadJobs, applyQuery);
-
-onMounted(() => void loadJobs());
-watch(() => props.refreshRevision, () => void loadJobs());
+  page, canClear, query, offset, requestedOffset, jobsLoading, jobsError, loadJobs,
+  activeFilters, noCurrentJobs, selectedJob, openDetails, closeDetails, changePage,
+  search, clearFilters,
+} = useJobBrowserView(window.location.search, props, heading);
 </script>
 
 <template>

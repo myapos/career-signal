@@ -248,6 +248,29 @@ def test_search_current_jobs() -> None:
                     "/api/v1/jobs", params={"salary_minimum": "60000"}
                 )
                 assert incomplete.status_code == 422
+                title_levels = {
+                    "Junior Developer": "junior",
+                    "Developer [Jr.]": "junior",
+                    "Mid-Level Developer": "mid",
+                    "Developer (Mid)": "mid",
+                    "Sr. Engineer": "senior",
+                    "Lead Engineer": "lead",
+                    "Engineer (Tech Lead)": "lead",
+                    "Principal Engineer": "principal",
+                    "Engineer [Principal]": "principal",
+                    "Entry-Level Analyst": "entry",
+                    "VP of Engineering": "executive",
+                    "Chief Technology Officer": "executive",
+                    "Mid/Senior Engineer": "unknown",
+                    "Junior to Senior Engineer": "unknown",
+                    "Senior or Lead Engineer": "unknown",
+                    "Junior/Senior Engineer [Senior]": "unknown",
+                    "Junior Engineer [Senior]": "unknown",
+                    "Product Leader": "unknown",
+                    "Engineer II": "unknown",
+                    "Executive Assistant": "unknown",
+                    "Lead Generation Specialist": "unknown",
+                }
                 connection.execute(
                     """
                     WITH new_jobs AS (
@@ -256,10 +279,18 @@ def test_search_current_jobs() -> None:
                         SELECT CASE series
                                    WHEN 1 THEN 'Python Python / TypeScript'
                                    WHEN 2 THEN 'JavaScript & C++ Engineer'
+                                   WHEN 3 THEN '(Senior) Designer'
+                                   WHEN 4 THEN 'Designer [ SENIOR ]'
+                                   WHEN 5 THEN '[Senior] Analyst'
+                                   WHEN 6 THEN '(Mid/Senior) Designer'
                                    ELSE 'Engineer'
                                END,
                                'Fixture Company ' || series
                         FROM generate_series(1, 11) AS series
+                        UNION ALL
+                        SELECT fixture.title, 'Seniority Fixture ' || ordinal
+                        FROM unnest(%s::text[]) WITH ORDINALITY
+                             AS fixture(title, ordinal)
                         UNION ALL
                         SELECT 'Engineer', '  EXAMPLE OBSERVATORY  '
                         RETURNING id, title, company
@@ -273,9 +304,14 @@ def test_search_current_jobs() -> None:
                            '00000000-0000-4000-8000-000000000001',
                            id::text, id, 'https://example.invalid/rank',
                            now(), title, company,
-                           CASE WHEN title = 'Engineer' THEN 'unknown' END
+                           CASE WHEN title IN (
+                                    'Engineer', 'Designer [ SENIOR ]'
+                                ) THEN 'unknown'
+                                WHEN title = '[Senior] Analyst' THEN 'junior'
+                           END
                     FROM new_jobs
-                    """
+                    """,
+                    (list(title_levels),),
                 )
                 ranked = client.get("/api/v1/market/summary")
                 assert ranked.status_code == 200
@@ -302,8 +338,56 @@ def test_search_current_jobs() -> None:
                     "/api/v1/jobs", params={"seniority": "unknown"}
                 )
                 assert unknown_seniority == [unknown_jobs.json()["total"]]
+                assert any(
+                    job["title"] == "(Mid/Senior) Designer"
+                    for job in unknown_jobs.json()["jobs"]
+                )
+                senior_jobs = client.get(
+                    "/api/v1/jobs", params={"seniority": "senior"}
+                ).json()
+                seniors = {
+                    job["title"]: job["seniority_basis"]
+                    for job in senior_jobs["jobs"]
+                }
+                assert seniors == {
+                    "(Senior) Designer": "title",
+                    "Designer [ SENIOR ]": "title",
+                    "Sr. Engineer": "title",
+                    "AI Engineer": "provider",
+                }
+                assert senior_jobs["total"] == next(
+                    row["jobs"]
+                    for row in breakdowns
+                    if row["dimension"] == "seniority"
+                    and row["value"] == "senior"
+                )
+                analyst = client.get(
+                    "/api/v1/jobs", params={"q": "[Senior] Analyst"}
+                ).json()["jobs"][0]
+                assert analyst["seniority"] == "junior"
+                assert analyst["seniority_basis"] == "provider"
+                for level in set(title_levels.values()):
+                    filtered = client.get(
+                        "/api/v1/jobs", params={"seniority": level}
+                    ).json()
+                    bucket = next(
+                        row
+                        for row in breakdowns
+                        if row["dimension"] == "seniority"
+                        and row["value"] == level
+                    )
+                    assert filtered["total"] == bucket["jobs"]
+                    matches = {
+                        job["title"]: job["seniority_basis"]
+                        for job in filtered["jobs"]
+                        if job["title"] in title_levels
+                    }
+                    assert matches == {
+                        title: None if level == "unknown" else "title"
+                        for title, expected in title_levels.items()
+                        if expected == level
+                    }
                 for dimension, value in (
-                    ("role", "Engineer"),
                     ("skill", "Python"),
                     ("skill", "TypeScript"),
                     ("skill", "JavaScript"),
@@ -316,14 +400,110 @@ def test_search_current_jobs() -> None:
                         and row["label"] == value
                     )
                     drill_down = client.get(
-                        "/api/v1/jobs", params={dimension: value}
+                        "/api/v1/jobs",
+                        params={dimension: value},
                     )
                     assert drill_down.status_code == 200
                     assert drill_down.json()["total"] == bucket["jobs"]
                     if dimension == "skill":
                         assert bucket["jobs"] == 1
+                relationships = ranked.json()["skill_relationships"]
+                assert {"SQLAlchemy", "Terraform"} <= set(
+                    relationships["skill_catalog"]
+                )
+                assert all(
+                    skill["label"] != "SQLAlchemy"
+                    for skill in relationships["skills"]
+                )
+                assert relationships["matched_jobs"] == 2
+                assert (
+                    relationships["sample"]
+                    == ranked.json()["current_totals"]["canonical_jobs"]
+                )
+                assert len(relationships["pairs"]) == 2
+                for pair in relationships["pairs"]:
+                    matching = client.get(
+                        "/api/v1/jobs",
+                        params={
+                            "skill": pair["first"],
+                            "skill_with": pair["second"],
+                        },
+                    )
+                    assert matching.json()["total"] == pair["jobs"] == 1
+                assert relationships["covered_jobs"] == 0
+                assert relationships["roles"] == []
+                unrelated = client.get(
+                    "/api/v1/jobs",
+                    params={"skill": "Python", "skill_with": "JavaScript"},
+                )
+                assert unrelated.json()["total"] == 0
                 java = client.get("/api/v1/jobs", params={"skill": "Java"})
                 assert java.json()["total"] == 0
+                connection.execute(
+                    """
+                    WITH new_jobs AS (
+                        INSERT INTO careersignal.canonical_jobs
+                            (title, company)
+                        VALUES ('Junior AI/ML Engineer', 'Fixture AI'),
+                               ('Machine Learning Engineer', 'Fixture AI'),
+                               ('AI Engineer - FastAPI, SQL Alchemy',
+                                'Fixture AI')
+                        RETURNING id, title
+                    )
+                    INSERT INTO careersignal.source_records (
+                        provider_id, run_id, external_id, canonical_job_id,
+                        source_url, normalized_title, description_skills,
+                        description_skill_version
+                    )
+                    SELECT 'fictional',
+                           '00000000-0000-4000-8000-000000000001',
+                           id::text, id, 'https://example.invalid/ai', title,
+                           CASE title WHEN 'Junior AI/ML Engineer'
+                               THEN ARRAY['FastAPI', 'PyTorch']
+                               WHEN 'Machine Learning Engineer'
+                               THEN ARRAY[]::text[] END,
+                           CASE WHEN title NOT LIKE '%FastAPI%'
+                               THEN 'fixture/v1' END
+                    FROM new_jobs
+                    """
+                )
+                evidence = client.get("/api/v1/market/summary").json()[
+                    "skill_relationships"
+                ]
+                assert evidence["covered_jobs"] == 2
+                assert evidence["roles"] == [
+                    {
+                        "value": "family:ai-ml-engineer",
+                        "label": "AI/ML Engineer",
+                        "jobs": 4,
+                        "covered_jobs": 2,
+                        "skills": {"FastAPI": 1, "PyTorch": 1},
+                    }
+                ]
+                for filters, total in (
+                    ({"skill": "FastAPI"}, 2),
+                    ({"skill": "SQL"}, 0),
+                    ({"skill": "SQLAlchemy"}, 1),
+                    ({"skill": "FastAPI", "skill_with": "PyTorch"}, 1),
+                    ({"role_family": "family:ai-ml-engineer"}, 4),
+                    (
+                        {
+                            "role_family": "family:ai-ml-engineer",
+                            "skill_with": "FastAPI",
+                        },
+                        1,
+                    ),
+                    (
+                        {
+                            "role_family": "family:ai-ml-engineer",
+                            "skill": "FastAPI",
+                        },
+                        1,
+                    ),
+                ):
+                    response = client.get("/api/v1/jobs", params=filters)
+                    assert response.status_code == 200
+                    assert response.json()["total"] == total
                 connection.execute(
                     """
                     WITH new_jobs AS (
@@ -393,6 +573,77 @@ def test_search_current_jobs() -> None:
                     ).status_code
                     == 422
                 )
+                connection.execute(
+                    """
+                    WITH new_jobs AS (
+                        INSERT INTO careersignal.canonical_jobs
+                            (title, company)
+                        SELECT 'Covered Role ' || series, 'Fixture Company'
+                        FROM generate_series(1, 11) AS series
+                        UNION ALL
+                        SELECT title, 'Fixture Company'
+                        FROM (VALUES ('Senior Frontend Software Engineer'),
+                                     ('Front-End Developer'),
+                                     ('Frontend Engineer')) AS t(title)
+                        RETURNING id, title
+                    )
+                    INSERT INTO careersignal.source_records (
+                        provider_id, run_id, external_id, canonical_job_id,
+                        source_url, normalized_title, description_skills,
+                        description_skill_version
+                    )
+                    SELECT 'fictional',
+                           '00000000-0000-4000-8000-000000000001',
+                           id::text, id, 'https://example.invalid/role', title,
+                           CASE WHEN title <> 'Frontend Engineer'
+                                THEN ARRAY['TypeScript'] END,
+                           CASE WHEN title <> 'Frontend Engineer'
+                                THEN 'fixture/v1' END
+                    FROM new_jobs
+                    """
+                )
+                summary = client.get("/api/v1/market/summary")
+                assert summary.status_code == 200
+                frontend = next(
+                    row
+                    for row in summary.json()["breakdowns"]
+                    if row["dimension"] == "role"
+                    and row["value"] == "family:frontend-engineer"
+                )
+                assert frontend["label"] == "Frontend Engineer"
+                assert frontend["jobs"] == 3
+                drill_down = client.get(
+                    "/api/v1/jobs",
+                    params={"role_family": frontend["value"]},
+                )
+                assert drill_down.status_code == 200
+                assert drill_down.json()["total"] == frontend["jobs"]
+                roles = summary.json()["skill_relationships"]["roles"]
+                assert len(roles) == 13
+                role_buckets = {
+                    bucket["value"]: bucket["jobs"]
+                    for bucket in summary.json()["breakdowns"]
+                    if bucket["dimension"] == "role"
+                }
+                assert role_buckets == {
+                    role["value"]: role["jobs"] for role in roles[:10]
+                }
+                assert roles[1] == {
+                    "value": "family:frontend-engineer",
+                    "label": "Frontend Engineer",
+                    "jobs": 3,
+                    "covered_jobs": 2,
+                    "skills": {"TypeScript": 2},
+                }
+                matching = client.get(
+                    "/api/v1/jobs",
+                    params={
+                        "role_family": "family:frontend-engineer",
+                        "skill": "TypeScript",
+                    },
+                )
+                assert matching.status_code == 200
+                assert matching.json()["total"] == 2
         finally:
             del app.dependency_overrides[read_database]
             connection.rollback()

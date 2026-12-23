@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { useTooltipControl } from '@/shared/utils/useTooltipControl'
 import type { Component } from 'vue'
-import { ref, watch } from 'vue'
-import { useIconTooltip } from '@/shared/utils/useIconTooltip'
+import { ref } from 'vue'
 
 defineOptions({ inheritAttrs: false })
 const props = withDefaults(defineProps<{
@@ -16,38 +16,8 @@ const props = withDefaults(defineProps<{
 }>(), { align: 'start', type: 'button' })
 
 const control = ref<HTMLElement>()
-const tooltipOpen = ref(false)
-const { dismissed, dismiss } = useIconTooltip(() => props.hideTooltip, () => tooltipOpen.value)
-
-function toggleTooltip() {
-  if (!props.tapTooltip || props.hideTooltip) return
-  tooltipOpen.value = !tooltipOpen.value
-  dismissed.value = !tooltipOpen.value
-}
-
-watch(tooltipOpen, (open, _, onCleanup) => {
-  if (!open) return
-
-  function closeOutside(event: PointerEvent) {
-    if (control.value && !event.composedPath().includes(control.value)) {
-      tooltipOpen.value = false
-      dismissed.value = true
-    }
-  }
-
-  document.addEventListener('pointerdown', closeOutside)
-  onCleanup(() => document.removeEventListener('pointerdown', closeOutside))
-})
-
-function dismissTooltip(event: KeyboardEvent) {
-  dismiss(event)
-  tooltipOpen.value = false
-}
-
-function closeOnBlur() {
-  tooltipOpen.value = false
-  dismissed.value = false
-}
+const { tooltipOpen, dismissed, toggleTooltip, dismissTooltip, closeOnBlur } =
+  useTooltipControl(() => props, control)
 </script>
 
 <template>

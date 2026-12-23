@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Info, ListFilter, Search } from "@lucide/vue";
+import ClearableInput from "@/shared/ClearableInput.vue";
 import IconButton from "@/shared/IconButton.vue";
 import { useJobFilters } from "@/features/jobs/utils/useJobFilters";
 import { listingText } from "@/shared/utils/display";
@@ -21,7 +22,8 @@ const {
   filterLabels,
   draft,
   initiallyExpanded,
-  resetSearchOnClear,
+  updateSearch,
+  submitFilters,
   revealInvalidFilter,
   hasSalaryFilter,
 } = useJobFilters(
@@ -31,27 +33,27 @@ const {
 </script>
 
 <template>
-  <form class="search" @submit.prevent="emit('apply', { ...draft })">
+  <form class="search" @submit.prevent="submitFilters">
     <label for="job-search">Title or company</label>
     <div>
-      <input
+      <ClearableInput
         id="job-search"
+        clear-label="Clear title or company"
         v-model="draft.q"
         type="search"
         maxlength="120"
-        @input="resetSearchOnClear"
+        @update:model-value="updateSearch"
       />
       <IconButton
         :icon="Search"
         label="Search"
         type="submit"
         align="end"
-        :disabled="jobsLoading"
       />
     </div>
     <details
       ref="filterPanel"
-      class="filters"
+      class="filters disclosure-reveal"
       :open="initiallyExpanded"
       @invalid.capture="revealInvalidFilter"
     >
@@ -70,13 +72,30 @@ const {
           </div>
           <input id="job-company-filter" v-model="draft.company" />
         </div>
-        <label
-          >Role title (exact)
-          <input v-model="draft.role" />
+        <div>
+          <div class="filter-label">
+            <label for="job-role-filter">Role title</label>
+            <IconButton
+              :icon="Info"
+              label="Enter the full role title to match it exactly."
+              class="filter-info"
+              plain
+              tap-tooltip
+            />
+          </div>
+          <input id="job-role-filter" v-model="draft.role" />
+        </div>
+        <label v-if="activeQuery.role_family || draft.role_family">
+          Role group
+          <input v-model="draft.role_family" />
         </label>
         <label
-          >Skill in job title
+          >Skill mention
           <input v-model="draft.skill" maxlength="80" />
+        </label>
+        <label>
+          Also mentions skill
+          <input v-model="draft.skill_with" maxlength="80" />
         </label>
         <label
           >Location
@@ -160,14 +179,16 @@ const {
       <fieldset class="salary-filters">
         <legend>Published pay</legend>
         <div class="filter-grid">
-          <label
-            >Minimum pay
-            <input
+          <div>
+            <label for="job-minimum-pay">Minimum pay</label>
+            <ClearableInput
+              id="job-minimum-pay"
               v-model="draft.salary_minimum"
+              clear-label="Clear minimum pay"
               inputmode="decimal"
               pattern="[0-9]+([.][0-9]{1,2})?"
             />
-          </label>
+          </div>
           <label
             >Currency code
             <input
@@ -212,6 +233,10 @@ const {
   flex-wrap: wrap;
   gap: 0.6rem;
   margin-top: 0.35rem;
+}
+
+.search > div > :deep(.clearable-input) {
+  flex: 1;
 }
 
 .filters {

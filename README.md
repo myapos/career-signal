@@ -123,8 +123,16 @@ npm --prefix web run dev
 ```
 
 Open [Jobs](http://127.0.0.1:5173/) to browse listings or [Market](http://127.0.0.1:5173/market) for breakdowns and provider coverage. The development server proxies
-API calls to port 8000. Use `npm --prefix web run build` to type-check and build
-the frontend.
+API calls to port 8000. Run `npm --prefix web run tsc` to check TypeScript and
+Vue components without building. The production build runs the same check.
+
+Enable the project's pre-commit hook once per clone with
+`git config --local core.hooksPath .githooks`. It runs ESLint and the type check before
+each commit, using the dependencies installed by `npm --prefix web ci`.
+
+Run `npm --prefix web run lint` to check Vue and TypeScript or
+`npm --prefix web run lint -- --fix` to apply supported fixes. Frontend CI
+runs lint, tests, and the type-checked production build.
 
 Run `npm --prefix web test` to test the Vue composables with Vitest. The tests
 use fictional responses and run without the API, database, or live providers.
@@ -138,6 +146,10 @@ broad label such as Anywhere. Jobicy supplies eligibility independently of job
 location. Other providers contribute to the Location filter where they report
 a location. Eligibility uses the published labels and does not expand regions
 into countries.
+
+For description-backed skill charts, apply pending migrations and refresh
+Jobicy. The charts use extracted skill labels and display the number of
+listings with usable descriptions for each role.
 
 If provider status loads but jobs or market counts report an outdated schema,
 run `docker compose run --rm migrate` with the same database configuration used

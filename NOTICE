@@ -8,3 +8,6 @@ the frontend in lucide-license.txt.
 
 The web frontend uses Inter under the SIL Open Font License 1.1. The license
 text ships with the frontend in inter-license.txt.
+
+The web frontend uses d3-hierarchy under the ISC license. The license text
+ships with the frontend in d3-hierarchy-license.txt.

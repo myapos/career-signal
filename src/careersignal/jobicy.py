@@ -25,6 +25,7 @@ from careersignal.providers import (
     ProviderPage,
     ProviderRateLimited,
 )
+from careersignal.skill_evidence import extract_description_skills
 
 _ENDPOINT = "https://jobicy.com/api/jobs"
 
@@ -73,6 +74,9 @@ def _parse_job(value: object) -> ProviderJob:
         link,
         eligibility=eligibility if isinstance(eligibility, str) else None,
         work_policy="remote",
+        description_skills=extract_description_skills(
+            value.get("jobDescription")
+        ),
         employment_type=normalize_employment_type(value.get("jobType")),
         seniority=normalize_seniority(value.get("jobLevel")),
         salary=normalize_published_salary(

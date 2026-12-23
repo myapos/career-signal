@@ -45,6 +45,7 @@ describe('dashboard refresh', () => {
       expect(controls.busy.value).toBe(true)
       await vi.advanceTimersByTimeAsync(1000)
       expect(controls.run.value?.status).toBe('partial')
+      expect(controls.hasIssue.value).toBe(true)
       expect(controls.toast.value).toContain('Some providers could not sync.')
       expect(controls.toastSeverity.value).toBe('warning')
       expect(controls.busy.value).toBe(false)

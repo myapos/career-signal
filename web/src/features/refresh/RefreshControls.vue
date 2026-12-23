@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { CircleAlert, Info, RotateCw } from '@lucide/vue'
-import { computed, ref } from 'vue'
 import IconButton from '@/shared/IconButton.vue'
 import DetailsDialog from '@/shared/DetailsDialog.vue'
 import { useRefresh } from '@/features/refresh/utils/useRefresh'
@@ -10,11 +9,7 @@ import StatusToast from '@/shared/StatusToast.vue'
 
 const props = defineProps<{ providers?: Provider[] }>()
 const emit = defineEmits<{ finished: [] }>()
-const { run, error, busy, startingFirstSync, syncNow, toast, toastSeverity, dismissToast } = useRefresh(() => emit('finished'))
-const detailsOpen = ref(false)
-const hasIssue = computed(() => Boolean(error.value) ||
-  run.value?.status === 'partial' || run.value?.status === 'failed')
-
+const { run, error, busy, startingFirstSync, syncNow, toast, toastSeverity, dismissToast, detailsOpen, hasIssue } = useRefresh(() => emit('finished'))
 const messages = {
   running: 'Syncing providers…',
   linking: 'Updating job results…',

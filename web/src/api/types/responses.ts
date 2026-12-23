@@ -62,6 +62,7 @@ export interface Summary {
   eligibility_options: string[]
   breakdowns: MarketBucket[]
   salary?: SalarySummary
+  skill_relationships?: SkillRelationships
   current_totals: { canonical_jobs: number; unlinked_observations: number }
   current_source_coverage: {
     provider_id: string
@@ -86,4 +87,19 @@ export interface JobDetail {
     source_url: string
     observed_at: string
   }[]
+}
+
+export interface SkillCount {
+  label: string
+  jobs: number
+}
+
+export interface SkillRelationships {
+  sample: number
+  skill_catalog: string[]
+  matched_jobs: number
+  covered_jobs: number
+  skills: SkillCount[]
+  pairs: { first: string; second: string; jobs: number }[]
+  roles: { value: string; label: string; jobs: number; covered_jobs: number; skills: Record<string, number> }[]
 }

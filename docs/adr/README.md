@@ -14,6 +14,7 @@ ADRs capture consequential decisions and their trade-offs. Proposed records are 
 | [0006](0006-market-breakdown-title-evidence.md) | Accepted | Use canonical job title evidence for Phase 4 role and skill breakdowns |
 | [0007](0007-provider-reported-geographic-eligibility.md) | Accepted | Keep provider-reported applicant eligibility separate from location |
 | [0008](0008-comparable-published-pay.md) | Accepted | Compare published salary minimums within currency and pay period |
+| [0009](0009-description-skill-evidence.md) | Accepted | Extract skill evidence from approved API descriptions |
 
 ## Template
 

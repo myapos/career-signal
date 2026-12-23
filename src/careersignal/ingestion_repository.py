@@ -6,6 +6,7 @@ from psycopg import Connection
 
 from careersignal.ingestion import IngestionResult
 from careersignal.providers import ProviderJob
+from careersignal.skill_evidence import DESCRIPTION_SKILL_VERSION
 
 
 class PostgresIngestionStore:
@@ -71,9 +72,10 @@ class PostgresIngestionStore:
                      original_company, location_text, work_policy,
                      employment_type, seniority, salary_min, salary_max,
                      salary_currency, salary_period, eligibility_text,
-                     normalization_version)
+                     normalization_version, description_skills,
+                     description_skill_version)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s, %s, %s, 'v2')
+                        %s, %s, %s, %s, %s, %s, %s, 'v2', %s, %s)
                 """,
                 [
                     (
@@ -94,6 +96,12 @@ class PostgresIngestionStore:
                         job.salary.currency if job.salary else None,
                         job.salary.period if job.salary else None,
                         job.eligibility,
+                        list(job.description_skills)
+                        if job.description_skills is not None
+                        else None,
+                        DESCRIPTION_SKILL_VERSION
+                        if job.description_skills is not None
+                        else None,
                     )
                     for job in jobs
                 ],

@@ -1,4 +1,5 @@
 import { reactive, ref, watch } from 'vue'
+import { useDebouncedSearch } from '@/shared/utils/useDebouncedSearch'
 import type { JobQuery } from '@/features/jobs/types/jobQuery'
 
 const filterOptions = {
@@ -34,20 +35,41 @@ export function useJobFilters(activeQuery: () => JobQuery, apply: (query: JobQue
   const draft = reactive({ ...activeQuery() })
   const initiallyExpanded = Object.entries(activeQuery())
     .some(([key, value]) => key !== 'q' && value)
-  let keepDraftOnSearchClear = false
+  const searchInput = ref<string | null>(null)
+  const { appliedQuery, flush } = useDebouncedSearch(searchInput)
+  let keepFilterDraft = false
+
   watch(activeQuery, (query) => {
-    if (keepDraftOnSearchClear) {
-      keepDraftOnSearchClear = false
+    if (keepFilterDraft) {
+      keepFilterDraft = false
       return
     }
+    searchInput.value = null
     Object.assign(draft, query)
   })
-  function resetSearchOnClear(event: Event) {
-    const input = event.target
-    if (input instanceof HTMLInputElement && input.value === '' && activeQuery().q) {
-      keepDraftOnSearchClear = true
-      apply({ ...activeQuery(), q: '' })
-    }
+
+  function applySearch(value: string) {
+    const active = activeQuery()
+    if (value === active.q) return
+    keepFilterDraft = true
+    apply({ ...active, q: value })
+  }
+
+  watch(appliedQuery, (value) => {
+    if (value) applySearch(value)
+  }, { flush: 'sync' })
+
+  function updateSearch(value: string) {
+    searchInput.value = value.trim()
+    // Clearing must also reset a search that was active when the form opened.
+    if (!searchInput.value) applySearch('')
+  }
+
+  function submitFilters() {
+    searchInput.value = null
+    flush()
+    keepFilterDraft = false
+    apply({ ...draft })
   }
 
   function revealInvalidFilter() {
@@ -64,7 +86,8 @@ export function useJobFilters(activeQuery: () => JobQuery, apply: (query: JobQue
     filterPanel,
     draft,
     initiallyExpanded,
-    resetSearchOnClear,
+    updateSearch,
+    submitFilters,
     revealInvalidFilter,
     hasSalaryFilter,
   }

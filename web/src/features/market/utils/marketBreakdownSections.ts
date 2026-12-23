@@ -16,6 +16,9 @@ export function buildBreakdownSections(
       const last = date.format(new Date(bucket.latest_observation))
       return { bucket, observed: first === last ? first : `${first} – ${last}` }
     })
+    if (dimension.field === 'role') {
+      rows.sort((a, b) => bucketLabel(a.bucket).localeCompare(bucketLabel(b.bucket)))
+    }
     const observed = rows[0]?.observed
     return {
       ...dimension,
@@ -27,4 +30,9 @@ export function buildBreakdownSections(
 
 export function bucketLabel(bucket: MarketBucket) {
   return bucket.label ? listingText(bucket.label) : bucket.value.replaceAll('_', ' ')
+}
+
+export function rankedBarMaximum(rows: readonly { bucket: MarketBucket }[]) {
+  const maximum = Math.max(0, ...rows.map(({ bucket }) => bucket.jobs))
+  return Math.max(5, Math.ceil(maximum / 5) * 5)
 }

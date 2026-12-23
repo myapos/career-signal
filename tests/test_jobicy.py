@@ -18,7 +18,7 @@ from careersignal.providers import ProviderJob
 
 
 def test_jobicy_paging_preserves_listing_link() -> None:
-    """Verify that cursor paging retains the original listing link."""
+    """Verify paging, attribution, and extraction from the API description."""
     queries: list[dict[str, list[str]]] = []
     link = "https://jobicy.com/jobs/123-fictional-platform"
     cursor = "opaque+/="
@@ -42,7 +42,11 @@ def test_jobicy_paging_preserves_listing_link() -> None:
                             "jobGeo": "Greece, Europe",
                             "companyName": "Fictional Labs",
                             "url": link,
-                            "jobDescription": "<p>Example only</p>",
+                            "jobDescription": (
+                                "<p>FastAPI, PyTorch &amp; Python, FastAPI</p>"
+                                "<p>SQL Alchemy</p>"
+                                "<script>Java</script>"
+                            ),
                             "jobType": ["Full-Time"],
                             "jobLevel": "Senior",
                             "salaryMin": 50.25,
@@ -69,6 +73,7 @@ def test_jobicy_paging_preserves_listing_link() -> None:
             link,
             work_policy="remote",
             eligibility="Greece, Europe",
+            description_skills=("FastAPI", "Python", "PyTorch", "SQLAlchemy"),
             employment_type="full_time",
             seniority="senior",
             salary=PublishedSalary(

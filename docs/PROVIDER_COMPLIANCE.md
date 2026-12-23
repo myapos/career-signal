@@ -248,3 +248,13 @@ Controls:
 - [Layoffs.fyi permitted data uses](https://layoffs.fyi/press/)
 - [Glassdoor Terms of Use](https://www.glassdoor.com/about/terms)
 - [Welcome to the Jungle Terms of Use](https://www.welcometothejungle.com/en/pages/terms)
+
+### Description evidence for market charts
+
+[Jobicy's API rules](https://jobicy.com/jobs-rss-feed) permit processing
+and storage with attribution. Its documented `jobDescription` HTML field
+is parsed locally. CareerSignal retains only versioned skill labels and
+the observation reference. [Jooble REST search](https://help.jooble.org/en/support/solutions/articles/60001448238)
+documents a short `snippet`, which is excluded from full-description coverage.
+[Remote OK's feed guidance](https://remoteok.com/faq) documents aggregator
+attribution. Description evidence currently uses Jobicy.

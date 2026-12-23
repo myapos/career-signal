@@ -7,11 +7,13 @@ from uuid import UUID
 from psycopg import Connection, sql
 from psycopg.rows import dict_row
 
+from careersignal.candidate_skill_catalog import CANDIDATE_SKILL_CATALOG
 from careersignal.job_repository import (
     get_canonical_job,
     list_field_provenance,
     list_source_observations,
 )
+from careersignal.skill_evidence import SKILL_TERMS
 
 Database = Connection[tuple[object, ...]]
 
@@ -23,7 +25,9 @@ class JobFilters:
     search: str = ""
     company: str = ""
     role: str = ""
+    role_family: str = ""
     skill: str = ""
+    skill_with: str = ""
     provider: str = ""
     location: str = ""
     eligibility: str = ""
@@ -36,17 +40,70 @@ class JobFilters:
     salary_period: str = ""
 
 
-_RANKED_CURRENT_JOBS = sql.SQL("""
-WITH ranked AS (
+_RANKED_CURRENT_JOBS = sql.SQL(r"""
+WITH seniority_rules(level, marker, prefix, excluded_prefix) AS (
+    VALUES ('entry', 'entry([ -]level)?', 'entry[ -]level', NULL),
+           ('junior', 'junior|jr\.?', 'junior|jr\.?', NULL),
+           ('mid', 'mid([ -]level)?', 'mid[ -]level', NULL),
+           ('senior', 'senior|sr\.?', 'senior|sr\.?', NULL),
+           ('lead', 'lead|tech lead', 'lead', 'lead[[:space:]]+generation'),
+           ('principal', 'principal', 'principal', NULL),
+           ('executive', 'executive', NULL, NULL)
+), seniority_patterns AS (
+    SELECT level,
+           '\([[:space:]]*(' || marker || ')[[:space:]]*\)' ||
+           '|\[[[:space:]]*(' || marker || ')[[:space:]]*\]' AS marker,
+           '^[[:space:]]*(' || prefix || ')[[:space:]]+[[:alpha:]]' AS prefix,
+           '^[[:space:]]*' || excluded_prefix || '\y' AS excluded_prefix
+    FROM seniority_rules
+), seniority_range AS (
+    SELECT '\m(' || string_agg(marker, '|') || ')' ||
+           '([[:space:]]*[/&-][[:space:]]*|' ||
+           '[[:space:]]+(to|or|and)[[:space:]]+)' ||
+           '(' || string_agg(marker, '|') || ')\y' AS pattern
+    FROM seniority_rules
+), ranked AS (
     SELECT canonical_job_id AS id, normalized_title AS title,
            normalized_company AS company,
            nullif(lower(btrim(normalized_title)), '') AS role_key,
            nullif(lower(btrim(normalized_company)), '') AS company_key,
+           CASE
+               WHEN normalized_title ~* (
+                   '\m(ai/ml|ai|ml|machine learning)[ -]+engineer\M'
+               ) THEN 'family:ai-ml-engineer'
+               WHEN normalized_title ~* '\mdata[ -]+engineer\M'
+                   THEN 'family:data-engineer'
+               WHEN normalized_title ~* '\mplatform[ -]+engineer\M'
+                   THEN 'family:platform-engineer'
+               WHEN normalized_title ~* (
+                   '\mfront[ -]?end[ -]+(software[ -]+)?'
+                   || '(engineer|developer)\M'
+               ) THEN 'family:frontend-engineer'
+               ELSE 'title:' || lower(btrim(normalized_title))
+           END AS role_group,
+           description_skills,
            o.id AS display_source_id,
            provider_id AS display_provider_id,
            source_url AS display_source_url, normalization_version,
            location_text, eligibility_text, work_policy, seniority,
-           coalesce(lower(seniority), 'unknown') AS seniority_key,
+           coalesce(
+               nullif(nullif(lower(btrim(seniority)), ''), 'unknown'),
+               (SELECT CASE WHEN count(*) = 1 AND normalized_title !~*
+                               (SELECT pattern FROM seniority_range)
+                            THEN min(level) END
+                FROM seniority_patterns p
+                WHERE normalized_title ~* p.marker
+                   OR (normalized_title ~* p.prefix
+                       AND NOT coalesce(
+                           normalized_title ~* p.excluded_prefix, false
+                       ))
+                   OR (p.level = 'executive' AND normalized_title ~* (
+                       '^[[:space:]]*(vp[[:space:]]+of[[:space:]]+[[:alpha:]]'
+                       || '|chief[[:space:]]+[[:alpha:]][[:alpha:] -]*'
+                       || '[[:space:]]+officer\y)'
+                   ))),
+               'unknown'
+           ) AS seniority_key,
            employment_type,
            observed_at, salary_min, salary_max, salary_currency, salary_period,
            bool_or(provider_id = %(provider)s)
@@ -60,7 +117,7 @@ WITH ranked AS (
                         observed_at DESC, o.id
            ) AS rank
     FROM careersignal.current_provider_observations o
-    WHERE canonical_job_id IS NOT NULL
+    WHERE o.canonical_job_id IS NOT NULL
       AND (%(job_id)s::uuid IS NULL
            OR canonical_job_id = %(job_id)s)
     WINDOW job AS (PARTITION BY canonical_job_id)
@@ -68,31 +125,24 @@ WITH ranked AS (
 """)
 
 
-# Title skill rules v1. Keep this table shared by counts and drill-downs.
-_TITLE_SKILLS = sql.SQL(r"""
-, title_skills(label, pattern) AS (
-    VALUES ('AWS', 'aws|amazon web services'),
-           ('Azure', 'azure'),
-           ('C#', 'c#'),
-           ('C++', 'c[+][+]'),
-           ('Docker', 'docker'),
-           ('GCP', 'gcp|google cloud platform'),
-           ('Java', 'java'),
-           ('JavaScript', 'javascript'),
-           ('Kubernetes', 'kubernetes|k8s'),
-           ('.NET', '[.]net|dotnet'),
-           ('Node.js', 'node[.]js|nodejs'),
-           ('Python', 'python'),
-           ('React', 'react[.]js|reactjs|react'),
-           ('SQL', 'sql'),
-           ('TypeScript', 'typescript'),
-           ('Vue', 'vue[.]js|vuejs|vue')
-), skill_patterns AS (
+# Title and description counts share the Jobs drill-down vocabulary.
+_SKILL_MATCHES = sql.SQL(r"""
+, title_skills(label, pattern) AS (VALUES {terms}), skill_patterns AS (
     SELECT label, '(^|[^[:alnum:]_])(' || pattern || ')($|[^[:alnum:]_])'
                   AS pattern
     FROM title_skills
 )
-""")
+""").format(
+    terms=sql.SQL(", ").join(
+        sql.SQL("({}, {})").format(
+            sql.Literal(label),
+            sql.Literal(
+                terms + {"React": "|react", "Vue": "|vue"}.get(label, "")
+            ),
+        )
+        for label, terms in SKILL_TERMS.items()
+    )
+)
 
 
 SALARY_SAMPLE_MINIMUM = 5
@@ -109,9 +159,22 @@ FROM ranked WHERE rank = 1
        OR strpos(lower(company), lower(%(search)s)) > 0)
   AND (%(company)s = '' OR company_key = lower(%(company)s))
   AND (%(role)s = '' OR role_key = lower(%(role)s))
+  AND (%(role_family)s = '' OR (
+      role_group = lower(%(role_family)s)
+      AND (
+          (%(skill)s = '' AND %(skill_with)s = '')
+          OR description_skills IS NOT NULL
+      )
+  ))
   AND (%(skill)s = '' OR EXISTS (
       SELECT 1 FROM skill_patterns
-      WHERE lower(label) = lower(%(skill)s) AND title ~* pattern
+      WHERE lower(label) = lower(%(skill)s)
+        AND (title ~* pattern OR label = ANY(description_skills))
+  ))
+  AND (%(skill_with)s = '' OR EXISTS (
+      SELECT 1 FROM skill_patterns
+      WHERE lower(label) = lower(%(skill_with)s)
+        AND (title ~* pattern OR label = ANY(description_skills))
   ))
   AND (%(provider)s = '' OR has_provider)
   AND (%(location)s = ''
@@ -154,13 +217,19 @@ def _current_jobs(
     with connection.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
             _RANKED_CURRENT_JOBS
-            + _TITLE_SKILLS
+            + _SKILL_MATCHES
             + sql.SQL("""
             SELECT id, title, company, observations, stale, display_source_id,
                    display_provider_id, display_source_url,
                    normalization_version, location_text, eligibility_text,
                    work_policy,
-                   seniority, employment_type, observed_at,
+                   seniority_key AS seniority,
+                   CASE
+                       WHEN lower(btrim(seniority)) NOT IN ('', 'unknown')
+                           THEN 'provider'
+                       WHEN seniority_key <> 'unknown' THEN 'title'
+                   END AS seniority_basis,
+                   employment_type, observed_at,
                    salary_min, salary_max, salary_currency, salary_period
             """)
             + _FILTER_CURRENT_JOBS
@@ -199,7 +268,7 @@ def count_current_jobs(connection: Database, filters: JobFilters) -> int:
     """Count all matching canonical jobs, including beyond the current page."""
     row = connection.execute(
         _RANKED_CURRENT_JOBS
-        + _TITLE_SKILLS
+        + _SKILL_MATCHES
         + sql.SQL("SELECT count(*)")
         + _FILTER_CURRENT_JOBS,
         {**asdict(filters), "job_id": None},
@@ -272,31 +341,61 @@ def market_salary_groups(connection: Database) -> list[dict[str, object]]:
         return cursor.fetchall()
 
 
+_MARKET_ROLE_EVIDENCE = sql.SQL("""
+    , matches AS (
+        SELECT id, role_group, skill.label,
+               description_skills IS NOT NULL AS covered
+        FROM ranked
+        JOIN skill_patterns skill
+          ON ranked.title ~* skill.pattern
+          OR skill.label = ANY(ranked.description_skills)
+        WHERE rank = 1
+    ), roles AS (
+        SELECT role_group AS value,
+               CASE role_group
+                   WHEN 'family:ai-ml-engineer' THEN 'AI/ML Engineer'
+                   WHEN 'family:data-engineer' THEN 'Data Engineer'
+                   WHEN 'family:platform-engineer' THEN 'Platform Engineer'
+                   WHEN 'family:frontend-engineer' THEN 'Frontend Engineer'
+                   ELSE min(btrim(title))
+               END AS label,
+               count(*) AS jobs,
+               count(description_skills) AS covered_jobs,
+               min(observed_at) AS oldest_observation,
+               max(observed_at) AS latest_observation
+        FROM ranked
+        WHERE rank = 1 AND role_group IN (
+            SELECT role_group FROM matches WHERE covered
+        )
+        GROUP BY role_group
+    )
+""")
+
+_ROLE_COVERAGE_ORDER = sql.SQL("covered_jobs DESC, value")
+
+
 def market_breakdowns(connection: Database) -> list[dict[str, object]]:
     """Count each current canonical job once in each market breakdown."""
     with connection.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
             _RANKED_CURRENT_JOBS
-            + _TITLE_SKILLS
+            + _SKILL_MATCHES
+            + _MARKET_ROLE_EVIDENCE
             + sql.SQL("""
             , buckets AS (
                 SELECT CASE
                            WHEN grouping(work_policy) = 0 THEN 'work_policy'
                            WHEN grouping(company_key) = 0 THEN 'company'
-                           WHEN grouping(role_key) = 0 THEN 'role'
                            ELSE 'seniority'
                        END AS dimension,
                        CASE
                            WHEN grouping(work_policy) = 0 THEN work_policy
                            WHEN grouping(company_key) = 0
                                THEN company_key
-                           WHEN grouping(role_key) = 0 THEN role_key
                            ELSE seniority_key
                        END AS value,
                        CASE WHEN grouping(company_key) = 0
-                            THEN min(btrim(company))
-                            WHEN grouping(role_key) = 0
-                            THEN min(btrim(title)) END AS label,
+                            THEN min(btrim(company)) END AS label,
                        count(*) AS jobs,
                        min(observed_at) AS oldest_observation,
                        max(observed_at) AS latest_observation
@@ -304,15 +403,22 @@ def market_breakdowns(connection: Database) -> list[dict[str, object]]:
                 WHERE rank = 1
                 GROUP BY GROUPING SETS (
                     (work_policy), (seniority_key),
-                    (company_key), (role_key)
+                    (company_key)
                 )
                 HAVING (grouping(company_key) <> 0 OR company_key IS NOT NULL)
-                   AND (grouping(role_key) <> 0 OR role_key IS NOT NULL)
+                UNION ALL
+                SELECT 'role', value, label, jobs,
+                       oldest_observation, latest_observation
+                FROM (
+                    SELECT * FROM roles ORDER BY {coverage_order} LIMIT 10
+                ) AS default_roles
                 UNION ALL
                 SELECT 'skill', lower(skill.label), skill.label, count(*),
                        min(ranked.observed_at), max(ranked.observed_at)
                 FROM ranked
-                JOIN skill_patterns skill ON ranked.title ~* skill.pattern
+                JOIN skill_patterns skill
+                  ON ranked.title ~* skill.pattern
+                  OR skill.label = ANY(ranked.description_skills)
                 WHERE ranked.rank = 1
                 GROUP BY skill.label
             ), ordered AS (
@@ -324,13 +430,66 @@ def market_breakdowns(connection: Database) -> list[dict[str, object]]:
             SELECT dimension, value, label, jobs,
                    oldest_observation, latest_observation
             FROM ordered
-            WHERE dimension NOT IN ('company', 'role', 'skill')
+            WHERE dimension NOT IN ('company', 'skill')
                OR position <= 10
             ORDER BY dimension, position
-            """),
+            """).format(coverage_order=_ROLE_COVERAGE_ORDER),
             {"provider": "", "job_id": None},
         )
         return cursor.fetchall()
+
+
+def market_skill_relationships(connection: Database) -> dict[str, object]:
+    """Count skill mentions, pairs, and covered shares by role group."""
+    with connection.cursor(row_factory=dict_row) as cursor:
+        cursor.execute(
+            _RANKED_CURRENT_JOBS
+            + _SKILL_MATCHES
+            + _MARKET_ROLE_EVIDENCE
+            + sql.SQL("""
+            , skills AS (
+                SELECT label, count(*) AS jobs FROM matches GROUP BY label
+            ), pairs AS (
+                SELECT a.label AS first, b.label AS second, count(*) AS jobs
+                FROM matches a JOIN matches b
+                  ON a.id = b.id AND a.label < b.label
+                GROUP BY a.label, b.label
+            ), role_skills AS (
+                SELECT role_group, matches.label, count(*) AS jobs
+                FROM matches JOIN roles ON matches.role_group = roles.value
+                WHERE covered
+                GROUP BY role_group, matches.label
+            ), role_skill_maps AS (
+                SELECT role_group, json_object_agg(label, jobs) AS skills
+                FROM role_skills
+                GROUP BY role_group
+            )
+            SELECT (SELECT count(*) FROM ranked WHERE rank = 1) AS sample,
+                   (SELECT count(DISTINCT id) FROM matches) AS matched_jobs,
+                   (SELECT count(description_skills) FROM ranked
+                    WHERE rank = 1) AS covered_jobs,
+                   coalesce((SELECT json_agg(skills ORDER BY jobs DESC, label)
+                             FROM skills), '[]') AS skills,
+                   coalesce((SELECT json_agg(pairs ORDER BY jobs DESC,
+                                             first, second)
+                             FROM pairs), '[]') AS pairs,
+                   coalesce((
+                       SELECT json_agg(row_to_json(result)
+                                       ORDER BY {coverage_order})
+                       FROM (
+                           SELECT roles.value, roles.label, roles.jobs,
+                                  roles.covered_jobs, role_skill_maps.skills
+                           FROM roles JOIN role_skill_maps
+                             ON role_skill_maps.role_group = roles.value
+                       ) AS result
+                   ), '[]') AS roles
+            """).format(coverage_order=_ROLE_COVERAGE_ORDER),
+            {"provider": "", "job_id": None},
+        )
+        return {
+            **(cursor.fetchone() or {}),
+            "skill_catalog": CANDIDATE_SKILL_CATALOG,
+        }
 
 
 def job_detail(connection: Database, job_id: UUID) -> dict[str, object]:
