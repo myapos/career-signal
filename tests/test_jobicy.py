@@ -13,12 +13,12 @@ from careersignal.jobicy import (
     JobicyProvider,
     JobicyRateLimited,
 )
-from careersignal.provider_http import HttpResponse
+from careersignal.provider_http import HttpResponse, ProviderHttpError
 from careersignal.providers import ProviderJob
 
 
 def test_jobicy_paging_preserves_listing_link() -> None:
-    """Verify that cursor paging retains the original listing link."""
+    """Verify paging, attribution, and extraction from the API description."""
     queries: list[dict[str, list[str]]] = []
     link = "https://jobicy.com/jobs/123-fictional-platform"
     cursor = "opaque+/="
@@ -39,9 +39,14 @@ def test_jobicy_paging_preserves_listing_link() -> None:
                         {
                             "id": 123,
                             "jobTitle": "Platform Engineer",
+                            "jobGeo": "Greece, Europe",
                             "companyName": "Fictional Labs",
                             "url": link,
-                            "jobDescription": "<p>Example only</p>",
+                            "jobDescription": (
+                                "<p>FastAPI, PyTorch &amp; Python, FastAPI</p>"
+                                "<p>SQL Alchemy</p>"
+                                "<script>Java</script>"
+                            ),
                             "jobType": ["Full-Time"],
                             "jobLevel": "Senior",
                             "salaryMin": 50.25,
@@ -67,6 +72,8 @@ def test_jobicy_paging_preserves_listing_link() -> None:
             "Fictional Labs",
             link,
             work_policy="remote",
+            eligibility="Greece, Europe",
+            description_skills=("FastAPI", "Python", "PyTorch", "SQLAlchemy"),
             employment_type="full_time",
             seniority="senior",
             salary=PublishedSalary(
@@ -110,7 +117,6 @@ def test_rate_limit_exposes_retry_time(
 @pytest.mark.parametrize(
     "response",
     [
-        HttpResponse(503, "text/html", b"<html>"),
         HttpResponse(200, "text/html", b"<html>"),
         HttpResponse(200, "application/json", b"{broken"),
         HttpResponse(200, "application/json", b'{"success":true,"jobs":[]}'),
@@ -125,3 +131,14 @@ def test_rejects_failed_or_malformed_pages(response: HttpResponse) -> None:
     """Reject unusable HTTP responses and incomplete page data."""
     with pytest.raises(JobicyError):
         JobicyProvider(get=lambda _: response).fetch_page(None)
+
+
+def test_jobicy_preserves_provider_http_status() -> None:
+    """Expose the upstream status without returning its body."""
+    provider = JobicyProvider(
+        get=lambda _: HttpResponse(503, "text/html", b"private response")
+    )
+    with pytest.raises(ProviderHttpError) as error:
+        provider.fetch_page(None)
+    assert error.value.status == 503
+    assert "private response" not in str(error.value)

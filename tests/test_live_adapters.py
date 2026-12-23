@@ -50,7 +50,7 @@ def test_jooble_uses_greek_endpoint_and_search_and_follows_pages() -> None:
             {
                 "id": identifier,
                 "title": "Engineer",
-                "company": "Fictional",
+                "company": None if identifier == 1 else "Fictional",
                 "link": f"https://gr.jooble.org/jdp/{identifier}",
                 "location": "Athens",
                 "snippet": "Fictional text",
@@ -65,6 +65,7 @@ def test_jooble_uses_greek_endpoint_and_search_and_follows_pages() -> None:
 
     provider = JoobleGreeceProvider("fictional/key", "engineer", post=post)
     first = provider.fetch_page(None)
+    assert len(first.jobs) == 19
     assert first.next_cursor == "2"
     second = provider.fetch_page(first.next_cursor)
     assert second.next_cursor is None
@@ -86,3 +87,16 @@ def test_jooble_http_error_does_not_expose_key_or_body() -> None:
     )
     with pytest.raises(ProviderError, match="^Provider returned HTTP 403$"):
         provider.fetch_page(None)
+
+
+def test_jooble_rejects_truncated_final_page() -> None:
+    """Reject an incomplete final page before replacing a good snapshot."""
+
+    def post(url: str, data: bytes) -> HttpResponse:
+        return HttpResponse(
+            200, "application/json", b'{"jobs": [], "totalCount": 21}'
+        )
+
+    provider = JoobleGreeceProvider("fictional", "engineer", post=post)
+    with pytest.raises(ProviderError, match="Incomplete Jooble page"):
+        provider.fetch_page("2")

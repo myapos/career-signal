@@ -32,6 +32,8 @@ class ProviderJob:
     employment_type: str | None = None
     seniority: str | None = None
     salary: PublishedSalary | None = None
+    eligibility: str | None = None
+    description_skills: tuple[str, ...] | None = None
 
 
 class ProviderError(RuntimeError):

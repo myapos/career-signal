@@ -40,6 +40,9 @@ services:
       DEFAULT_ORGANIZATION_NAME: CareerSignal
       DEFAULT_PROJECT_NAME: CareerSignal Local
       NEXT_PUBLIC_ENABLE_LOGS: "false"
+      SNIPPETS_MANAGEMENT_FOLDER: /app/snippets
+    volumes:
+      - studio-snippets:/app/snippets
     ports:
       - "127.0.0.1:${CAREERSIGNAL_STUDIO_PORT:-55300}:3000"
 
@@ -62,3 +65,4 @@ services:
 
 volumes:
   database:
+  studio-snippets:

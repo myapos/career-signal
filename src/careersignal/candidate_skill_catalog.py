@@ -1,0 +1,62 @@
+"""Vocabulary for manually selecting candidate skills."""
+
+from careersignal.skill_evidence import SKILL_TERMS
+
+_PROFILE_SKILLS = (
+    "Accessibility",
+    "Agile",
+    "Airflow",
+    "Angular",
+    "Ansible",
+    "ASP.NET",
+    "Bash",
+    "Business analysis",
+    "CI/CD",
+    "CSS",
+    "dbt",
+    "Django",
+    "Elasticsearch",
+    "Excel",
+    "Figma",
+    "Git",
+    "GitHub Actions",
+    "Go",
+    "Grafana",
+    "GraphQL",
+    "HTML",
+    "Jenkins",
+    "Kafka",
+    "Kotlin",
+    "Linux",
+    "MongoDB",
+    "MySQL",
+    "Next.js",
+    "PHP",
+    "Playwright",
+    "PostgreSQL",
+    "Power BI",
+    "PowerShell",
+    "Product management",
+    "Prometheus",
+    "Project management",
+    "R",
+    "Redis",
+    "REST APIs",
+    "Ruby",
+    "Rust",
+    "Scala",
+    "Scrum",
+    "Snowflake",
+    "Spring Boot",
+    "Swift",
+    "Tableau",
+    "Technical writing",
+    "Terraform",
+    "UX research",
+    "Vitest",
+)
+
+
+CANDIDATE_SKILL_CATALOG = tuple(
+    sorted(set(_PROFILE_SKILLS).union(SKILL_TERMS), key=str.casefold)
+)

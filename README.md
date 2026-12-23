@@ -55,11 +55,27 @@ uv run --no-sync python -m careersignal provider-status
 uv run --no-sync python -m careersignal provider-listings jobicy
 ```
 
-For Jooble Greece, set your own `JOOBLE_GR_API_KEY` in the environment and run `uv run --no-sync python -m careersignal ingest jooble-gr --keywords 'Python developer'`. If you keep settings in the ignored `.env` file, pass `--env-file .env` to `uv run`. Keep Jooble local until your registration terms have been checked for public use. Use a narrow query. Each run is limited to four pages, and repeated runs count toward the provider's daily quota.
+For Jooble Greece, set your own `JOOBLE_GR_API_KEY` in the environment and run `uv run --no-sync python -m careersignal ingest jooble-gr --keywords 'Python developer'`. If you keep settings in the ignored `.env` file, pass `--env-file .env` to `uv run`. Keep Jooble local until your registration terms have been checked for public use. Use a narrow query. Paginated providers have a 20-page budget per run. Jooble returns up to 20 results per page, and requests count toward the provider's quota. Remote OK returns a single feed.
 
 Each successful non-preview run publishes a snapshot and leaves historical observations intact. An incomplete traversal publishes nothing. A search that exceeds the page budget returns `page_limit_reached`. Narrow the query before retrying. Ordinary failures leave the last complete snapshot visible as stale. Rate limits exclude the provider until a successful non-preview sync. The CLI shows any provider-specified retry deadline. An interrupted or failed traversal starts again from the first page.
 
 Listing output includes employment type and seniority where the provider supplies usable labels. Published salary is shown with its currency and pay interval when both are available. Missing or ambiguous fields are returned as `null`.
+
+#### Sync all configured providers
+
+From the repository root, with the local database running and
+`CAREERSIGNAL_DATABASE_URL` and `JOOBLE_GR_API_KEY` set in `.env`, run:
+
+```bash
+./scripts/sync-providers.sh
+```
+
+The script syncs providers in parallel. Once they finish, it links the current
+observations in batches, even if a provider fails. It exits with an error if any provider
+fails. The default Jooble query is `FastAPI`. To use another query, pass it as
+an argument, for example `./scripts/sync-providers.sh "Django developer"`.
+The script prints elapsed time for each provider, canonicalization, and the
+total run. Refresh the dashboard after it finishes.
 
 ### Deduplication and data quality
 
@@ -82,6 +98,92 @@ Run `canonicalize` after syncing. It reuses a single compatible canonical job wh
 Use `dedup-candidates --pending-only --limit 25` to browse the review queue. Pass the returned `next_offset` as `--offset` to fetch the next page. Use the source UUIDs from a strong candidate with `dedup-merge FIRST_UUID SECOND_UUID`. The command moves the observations of one stable provider listing together and returns a merge event ID. Use `dedup-reverse EVENT_ID` to restore the prior links and follow any refresh links recorded after the merge. Reverse newer dependent merges first. Title, company, and location matches alone require review.
 
 For cross-provider matching, verify the identity on the employer's official site before recording it with `dedup-verify-identity SOURCE_UUID --employer-id EMPLOYER --evidence-url URL --requisition-id ID`. You can supply `--employer-job-url URL` in place of the requisition ID. Use the same employer ID for both observations. CareerSignal records the supplied source and uses the identity when scanning and merging.
+
+### Market read API
+
+With the local database running and `CAREERSIGNAL_DATABASE_URL` set in
+`.env`, start the local FastAPI server:
+
+```bash
+uv sync --locked --python 3.12 --extra dev
+uv run --env-file .env --no-sync uvicorn careersignal.api:app --host 127.0.0.1 --reload --reload-dir src
+```
+
+Open [the interactive API docs](http://127.0.0.1:8000/docs). The read API exposes
+paged canonical jobs, job details with source evidence, provider status, and a
+market summary. It reads stored data without triggering provider syncs.
+
+### Vue dashboard
+
+With the API running, use Node.js 22.12 or newer:
+
+```bash
+npm --prefix web ci
+npm --prefix web run dev
+```
+
+Open [Jobs](http://127.0.0.1:5173/) to browse listings or [Market](http://127.0.0.1:5173/market) for breakdowns and provider coverage. The development server proxies
+API calls to port 8000. Run `npm --prefix web run tsc` to check TypeScript and
+Vue components without building. The production build runs the same check.
+
+Enable the project's pre-commit hook once per clone with
+`git config --local core.hooksPath .githooks`. It runs ESLint and the type check before
+each commit, using the dependencies installed by `npm --prefix web ci`.
+
+Run `npm --prefix web run lint` to check Vue and TypeScript or
+`npm --prefix web run lint -- --fix` to apply supported fixes. Frontend CI
+runs lint, tests, and the type-checked production build.
+
+Run `npm --prefix web test` to test the Vue composables with Vitest. The tests
+use fictional responses and run without the API, database, or live providers.
+
+In **Job details**, select **Save company to watchlist**. Open **Watchlist**
+to see current listings for a saved company or remove it. Saved companies
+are stored in the browser you use to access the dashboard.
+
+Use **Eligible locations** to match a provider-published region, country, or
+broad label such as Anywhere. Jobicy supplies eligibility independently of job
+location. Other providers contribute to the Location filter where they report
+a location. Eligibility uses the published labels and does not expand regions
+into countries.
+
+For description-backed skill charts, apply pending migrations and refresh
+Jobicy. The charts use extracted skill labels and display the number of
+listings with usable descriptions for each role.
+
+If provider status loads but jobs or market counts report an outdated schema,
+run `docker compose run --rm migrate` with the same database configuration used
+by the API. This applies pending migrations to the existing database volume.
+If providers show zero observations after the API loads successfully, publish
+a snapshot using the [provider ingestion command](#on-demand-provider-ingestion).
+Then link the current observations to canonical jobs before refreshing the
+dashboard:
+
+```bash
+uv run --env-file .env --no-sync python -m careersignal canonicalize
+```
+
+#### Provider refresh
+
+Run FastAPI with one worker bound to `127.0.0.1` and a configured database.
+Opening **Jobs** or **Market** starts the first sync if this API process has no
+refresh run. The dashboard shows progress
+and keeps any stored results visible while providers sync. Use the **Sync now**
+icon beside the page title to run providers in parallel. Open the **Sync details**
+icon to see each outcome and any reported retry time. After the run links the
+available listings to canonical jobs, the dashboard reloads the stored results. Jooble Greece uses `JOOBLE_GR_API_KEY`
+and `CAREERSIGNAL_JOOBLE_KEYWORDS` (defaults to `FastAPI`).
+
+For unattended refresh, set `CAREERSIGNAL_REFRESH_INTERVAL_SECONDS` to an
+interval that fits your provider quotas. The schedule starts after the first
+interval and skips ticks while a sync is running. Use `0` to disable the schedule.
+Keep the FastAPI instance private. Its refresh routes are for local operators.
+Recent batch progress and idempotency keys are held in the running FastAPI process. Published provider snapshots remain in PostgreSQL.
+
+For a dry run, send `POST /api/v1/refresh?dry_run=true` with a UUID
+`Idempotency-Key` header. It returns the provider plan without contacting
+providers or publishing data. Reuse the same key when retrying a real request
+whose response was lost.
 
 ## Product principles
 

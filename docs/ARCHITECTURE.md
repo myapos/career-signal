@@ -139,7 +139,7 @@ PostgreSQL is the persistence contract. Application code uses repository ports a
 - Worker: provider I/O and data processing with bounded parallelism.
 - Vue: later consumes versioned REST contracts; it does not query internal tables directly.
 - n8n: later triggers stable API operations and notifications; it does not implement normalization or deduplication.
-- Manual CLI/API triggers and later scheduled triggers invoke the same ingestion operation with shared quota and cooldown enforcement. Page loads read stored data. An explicit refresh may request a sync through the ingestion API.
+- Manual CLI and API triggers and the optional local scheduler invoke the same provider operation with shared quota enforcement. Page loads read stored data. Jobs and Market request a first run when the API process has none. The coordinator reuses its latest run for overlapping first-run requests. The single-worker local API holds recent refresh progress and coalesces overlapping triggers. Provider snapshots and canonical links are persisted separately in PostgreSQL.
 - LangGraph: later coordinates bounded stateful reasoning and approval interrupts; ordinary ingestion remains deterministic application code.
 
 ## 10. LLM gateway (later)

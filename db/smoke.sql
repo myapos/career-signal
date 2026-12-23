@@ -1,6 +1,6 @@
 DO $$
 BEGIN
-    IF (SELECT count(*) FROM careersignal.schema_migrations) <> 10
+    IF (SELECT count(*) FROM careersignal.schema_migrations) <> 12
         OR (SELECT count(*) FROM careersignal.providers) <> 1
         OR (SELECT count(*) FROM careersignal.ingestion_runs) <> 1
         OR (SELECT count(*) FROM careersignal.canonical_jobs) <> 1

@@ -1,3 +1,13 @@
 CareerSignal
 
 This product includes software developed by the CareerSignal project.
+
+The web frontend uses Lucide icons under the ISC license. Some icons derive
+from Feather and are covered by the MIT license. The license texts ship with
+the frontend in lucide-license.txt.
+
+The web frontend uses Inter under the SIL Open Font License 1.1. The license
+text ships with the frontend in inter-license.txt.
+
+The web frontend uses d3-hierarchy under the ISC license. The license text
+ships with the frontend in d3-hierarchy-license.txt.

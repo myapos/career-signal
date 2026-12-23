@@ -136,7 +136,7 @@ Jobicy expressly permits products, research tools, AI applications, aggregators,
 Controls:
 
 - Credit Jobicy for every displayed record and keep the free API's Jobicy application URL.
-- Jobicy documents 30 requests per second per IP across its Jobs API endpoints with a limited burst allowance. Pace cursor requests within that limit and honor `Retry-After` on HTTP 429.
+- Jobicy asks clients to leave at least one second between requests from the same IP. Space cursor requests accordingly and honor `Retry-After` on HTTP 429.
 - Do not present Jobicy listings as CareerSignal's own postings.
 - Regularly synchronize status/expiry even though no fixed retention limit is imposed.
 - Treat direct ATS URLs as a separate commercial API capability, not a free feature.
@@ -248,3 +248,13 @@ Controls:
 - [Layoffs.fyi permitted data uses](https://layoffs.fyi/press/)
 - [Glassdoor Terms of Use](https://www.glassdoor.com/about/terms)
 - [Welcome to the Jungle Terms of Use](https://www.welcometothejungle.com/en/pages/terms)
+
+### Description evidence for market charts
+
+[Jobicy's API rules](https://jobicy.com/jobs-rss-feed) permit processing
+and storage with attribution. Its documented `jobDescription` HTML field
+is parsed locally. CareerSignal retains only versioned skill labels and
+the observation reference. [Jooble REST search](https://help.jooble.org/en/support/solutions/articles/60001448238)
+documents a short `snippet`, which is excluded from full-description coverage.
+[Remote OK's feed guidance](https://remoteok.com/faq) documents aggregator
+attribution. Description evidence currently uses Jobicy.

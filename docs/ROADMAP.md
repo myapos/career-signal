@@ -56,6 +56,7 @@ Execution progress is maintained separately in [STATUS.md](STATUS.md). The roadm
 
 **Outcomes**
 
+- Refactor the Vue dashboard before adding market breakdowns and refresh controls. Make `App.vue` the page shell and organize job browsing (filters, results, and source evidence), market views, and provider coverage into feature folders and focused components. Move typed API requests and response types into a shared API module. Keep view-local state with the component that owns it and verify existing behavior with browser smoke tests.
 - Deterministic aggregate tables/queries using canonical job counts.
 - Vue shell and dashboard for skills, roles, seniority, work policy, companies, freshness, and source coverage.
 - Salary views only when sample size and normalization quality meet defined thresholds.
@@ -64,15 +65,22 @@ Execution progress is maintained separately in [STATUS.md](STATUS.md). The roadm
 - Read stored results on page load. Add simple scheduled refreshes before the live demo runs unattended. Later n8n workflows can trigger the same ingestion API.
 - Search and filter interface for title, skills, company, location, seniority, salary, employment type, work policy, geographic eligibility, source, and freshness.
 - Company watchlists with scheduled/on-demand refresh, and drill-down from every aggregate or chart to the contributing canonical jobs and source records.
-- Accessible tables plus justified bar, time-series, heatmap, treemap, salary, role-comparison, packed-bubble, and skill-relationship views; advanced charts are implemented only where they improve a validated analytical task.
+- Ranked horizontal charts for Top 10 companies, role groups, and skills. Vertical charts for work policy and seniority, with accessible tables for each breakdown. Advanced Stats shows packed bubbles, skill co-occurrence, a categorized skill treemap, a role-by-skill heatmap, and a radar comparison using a temporary skill set. Skill views use titles and available Jobicy descriptions. Heatmap and radar group related titles and disclose description coverage. Time-series charts are planned once sufficient historical evidence is available.
 
 **Exit gate:** API contract and browser tests pass; every chart traces to tested aggregate logic; no LLM-generated statistics.
+
+### Planned backend refactor after Phase 4 verification
+
+- Split [the read model](../src/careersignal/read_models.py) by responsibility, starting with job browsing and details, market analytics, and ingestion history. Give each module a clear owner for its queries and keep the API and CLI as thin callers.
+- Share current-job selection and skill matching between aggregate and drill-down queries. Keep database access in the read layer and introduce wrappers only where they simplify a boundary or preserve an existing interface.
+- Keep psycopg and explicit SQL for analytics queries, including salary statistics and skill evidence. After splitting the read model, evaluate SQLAlchemy ORM when candidate profiles, saved skills, or preferences introduce related records that would benefit from ORM mapping. Evaluate SQLAlchemy Core if composing optional filters becomes difficult to maintain.
+- Preserve API and CLI contracts, source provenance, filters, and aggregate counts. Keep existing backend tests and their assertions as code moves. Run the full suite against disposable PostgreSQL with the restricted application role, including API contracts, pagination, and aggregate-to-drill-down checks.
 
 ## Phase 5 — Candidate profile and matching
 
 **Outcomes**
 
-- Secure local PDF/DOCX import with reviewed structured profile and deletion controls.
+- Build and demonstrate PDF/DOCX import with fictional CV templates and generated candidate details. Require OAuth 2.0-based sign-in and authorization before enabling real CV uploads or persistent candidate profiles. Keep CV processing local by default, with reviewed structured profiles and deletion controls.
 - Candidate editor covering experience, seniority, domain knowledge, career goals, preferred employment conditions, location/remote preferences, and evidence for extracted facts.
 - Versioned skill taxonomy and evidence-bound extraction evaluation.
 - Explainable deterministic matching with configurable criteria, required/preferred distinctions, experience relevance, seniority/eligibility checks, unknown handling, component evidence, personalized ranking, and an optional semantic signal experiment.
@@ -102,7 +110,7 @@ Execution progress is maintained separately in [STATUS.md](STATUS.md). The roadm
 - Evidence-grounded cover-letter/CV-tailoring/email drafts with versioned attachments.
 - n8n schedules for ingestion, company monitoring, personalized alerts, weekly reports, notifications, email integrations, and follow-up reminders through stable APIs; exported workflows remain version controlled.
 - Approval-gated, idempotent email or other external integrations with dry-run defaults.
-- User settings for notification preferences, schedules, watchlists, provider/model configuration, privacy/fallback policy, and data retention.
+- User settings for notification preferences, schedules, watchlists, provider/model configuration (including ingestion page budgets), privacy/fallback policy, and data retention.
 
 **Exit gate:** duplicate execution tests, approval audit trail, and simulated failure recovery pass.
 

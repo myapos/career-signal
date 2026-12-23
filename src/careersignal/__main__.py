@@ -19,61 +19,18 @@ from careersignal.dedup_repository import (
     reverse_merge,
     scan_candidates,
 )
-from careersignal.jobicy import JobicyProvider
-from careersignal.jooble import JoobleGreeceProvider
+from careersignal.live_sync import sync_provider
+from careersignal.provider_status import ATTRIBUTION, provider_status
 from careersignal.provider_sync import synchronize
-from careersignal.providers import FictionalProvider, JobProvider
+from careersignal.providers import FictionalProvider
 from careersignal.read_models import current_jobs, job_detail, recent_runs
-from careersignal.remote_ok import RemoteOKProvider
-
-_ATTRIBUTION = {
-    "jobicy": ("Jobicy", "https://jobicy.com"),
-    "remote-ok": ("Remote OK", "https://remoteok.com"),
-    "jooble-gr": ("Jooble Greece", "https://gr.jooble.org"),
-}
 
 
 def _show_provider_status(database_url: str) -> int:
     with psycopg.connect(database_url, connect_timeout=3) as connection:
-        rows = connection.execute(
-            """
-            SELECT s.provider_id, s.status, s.last_attempt_at, s.retry_at,
-                   r.finished_at, count(o.id), s.reason
-            FROM careersignal.provider_sync s
-            LEFT JOIN careersignal.ingestion_runs r
-                ON r.id = s.last_success_run_id
-            LEFT JOIN careersignal.current_provider_observations o
-                ON o.provider_id = s.provider_id
-            GROUP BY s.provider_id, s.status, s.last_attempt_at, s.retry_at,
-                     r.finished_at, s.reason
-            """
-        ).fetchall()
-    by_id = {row[0]: row[1:] for row in rows}
-    for provider_id, (name, link) in _ATTRIBUTION.items():
-        status, attempted, retry_at, success, active, reason = by_id.get(
-            provider_id, ("never_synced", None, None, None, 0, None)
-        )
-        print(
-            json.dumps(
-                {
-                    "provider": provider_id,
-                    "attribution": name,
-                    "provider_url": link,
-                    "status": status,
-                    "last_attempt_at": attempted,
-                    "retry_at": (
-                        retry_at
-                        if status == "rate_limited"
-                        and reason in (None, "http_429")
-                        else None
-                    ),
-                    "last_success_at": success,
-                    "current_observations": active,
-                    "reason": reason,
-                },
-                default=str,
-            )
-        )
+        statuses = provider_status(connection)
+    for status in statuses:
+        print(json.dumps(status, default=str))
     return 0
 
 
@@ -82,6 +39,7 @@ def _show_listings(database_url: str, provider_id: str) -> int:
         rows = connection.execute(
             """
             SELECT normalized_title, normalized_company, location_text,
+                   eligibility_text,
                    work_policy, source_url, employment_type, seniority,
                    salary_min, salary_max, salary_currency, salary_period,
                    provider_status
@@ -92,12 +50,13 @@ def _show_listings(database_url: str, provider_id: str) -> int:
             """,
             (provider_id,),
         ).fetchall()
-    name, _ = _ATTRIBUTION[provider_id]
+    name, _ = ATTRIBUTION[provider_id]
     for row in rows:
         (
             title,
             company,
             location,
+            eligibility,
             work_policy,
             link,
             employment_type,
@@ -114,6 +73,7 @@ def _show_listings(database_url: str, provider_id: str) -> int:
                     "title": title,
                     "company": company,
                     "location": location,
+                    "eligibility": eligibility,
                     "work_policy": work_policy,
                     "source_url": link,
                     "attribution": name,
@@ -236,13 +196,13 @@ def main() -> int:
     ingest_parser = subcommands.add_parser("ingest-fictional")
     ingest_parser.add_argument("--run-id", type=UUID)
     live_parser = subcommands.add_parser("ingest")
-    live_parser.add_argument("provider", choices=_ATTRIBUTION)
+    live_parser.add_argument("provider", choices=ATTRIBUTION)
     live_parser.add_argument("--run-id", type=UUID)
     live_parser.add_argument("--keywords")
     live_parser.add_argument("--tag", help="Preview a Jobicy keyword search")
     subcommands.add_parser("provider-status")
     listings = subcommands.add_parser("provider-listings")
-    listings.add_argument("provider", choices=_ATTRIBUTION)
+    listings.add_argument("provider", choices=ATTRIBUTION)
     scan = subcommands.add_parser("dedup-scan")
     scan.add_argument("--limit", type=int, default=100)
     candidates = subcommands.add_parser("dedup-candidates")
@@ -292,38 +252,20 @@ def main() -> int:
                 return _show_provider_status(database_url)
             if args.command == "provider-listings":
                 return _show_listings(database_url, args.provider)
-            provider: JobProvider
-            max_pages = 20
-            page_interval = 0.0
-            preview = False
-            if args.provider == "jobicy":
-                provider = JobicyProvider(tag=args.tag)
-                page_interval = 1 / 30
-                preview = bool(args.tag)
-            elif args.provider == "remote-ok":
-                provider = RemoteOKProvider()
-            else:
-                key = os.getenv("JOOBLE_GR_API_KEY", "")
-                if not key.strip() or not (args.keywords or "").strip():
-                    parser.error("Set JOOBLE_GR_API_KEY and pass --keywords")
-                provider = JoobleGreeceProvider(key, args.keywords)
-                max_pages = 4
             run_id = args.run_id or uuid4()
-            with psycopg.connect(
-                database_url, connect_timeout=3
-            ) as connection:
-                outcome = synchronize(
-                    connection,
-                    provider,
-                    run_id,
-                    max_pages=max_pages,
-                    page_interval=page_interval,
-                    preview=preview,
-                )
+            outcome = sync_provider(
+                database_url,
+                args.provider,
+                run_id,
+                keywords=args.keywords or "",
+                tag=args.tag,
+            )
+            if outcome.status == "misconfigured":
+                parser.error("Set JOOBLE_GR_API_KEY and pass --keywords")
             print(
                 json.dumps(
                     {
-                        "provider": provider.provider_id,
+                        "provider": args.provider,
                         "run_id": str(run_id),
                         "status": outcome.status,
                         "observations": outcome.observations,
