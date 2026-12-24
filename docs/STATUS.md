@@ -22,7 +22,7 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 - **Latest completed phase:** Phase 4 — Market intelligence
 - **Current phase:** Phase 5 — Candidate profile and matching
 - **Last updated:** 2026-12-24
-- **Next gate:** Apply migration 14 and verify local profile persistence against PostgreSQL, then complete a configured Google sign-in smoke test.
+- **Next gate:** Verify local profile save, sign-out, reload after sign-in, and deletion with a disposable profile.
 
 ## Phase summary
 
@@ -314,11 +314,19 @@ Record progress and verification links under the relevant item as work lands.
 
 **Remaining**
 
+- [x] Implement [local CV import](adr/0017-local-cv-import.md) for signed-in candidates before expanding career guidance.
+  - [x] Require an authorized session and CSRF token. Validate PDF/DOCX/ODT content and enforce parser resource limits.
+  - [x] Extract skills with supporting excerpts using the existing catalog. Show a clear fallback for scans and unreadable files.
+  - [x] Let candidates accept selected skills, add all skills or dismiss suggestions, preserve manual skills, and save only after review.
+  - [x] Test invalid files, access denial, cancellation, cleanup, and save/reload using synthetic documents.
+  - [Parser tests](../tests/test_cv_import.py) cover PDF, DOCX, and synthetic ODT documents, malformed files, expansion limits and timeouts. [HTTP tests](../tests/test_api.py) exercise preview and explicit save/reload with a fake repository. [UI tests](../web/src/features/candidate/CvImport.spec.ts) and [cancellation tests](../web/src/features/candidate/utils/useCvImport.spec.ts) cover review and cleanup. The full backend suite passed (91 passed, 13 skipped); all 127 frontend tests passed. Frontend build and lint, plus Python Ruff and mypy checks, passed.
+  - [ ] Verify the signed-in flow in a browser with a fictional document and disposable PostgreSQL profile.
+
 - [x] Extend ranking with configurable work, seniority, and experience criteria, plus exact employment-type filtering. The API retains unknown seniority and experience as unspecified, while a selected employment type excludes listings without that exact label. Candidate-focused Vitest, Vue type checking, frontend lint, and focused Python regressions pass.
 - [ ] Complete evidence-backed career guidance for target roles, transitions, learning priorities, portfolio projects, interview prep, and career-path comparisons.
-  - Implemented the first role-path comparison slice: compare up to three current role groups, show unselected skills with distinct-job counts, required/preferred evidence counts, and attributed listing examples. Comparisons use healthy current market evidence and do not yet apply candidate location or work preferences. The [PostgreSQL API regression](../tests/test_api.py) is added but remains unexecuted until `CAREERSIGNAL_TEST_DATABASE_URL` is available.
+  - Implemented the first role-path comparison slice: compare up to three current role groups, show unselected skills with distinct-job counts, required/preferred evidence counts, and attributed listing examples. Comparisons use healthy current market evidence and do not yet apply candidate location or work preferences. The [PostgreSQL API regression](../tests/test_api.py) passed in the [database workflow](../.github/workflows/database.yml) for PR #5.
   - The Candidate page opens a searchable role picker with all eligible role groups; typing filters the list. Selected roles appear as removable labels. The help disclosure explains that this is aggregated role evidence, separate from the Job matches list. See the [candidate UI spec](../web/src/features/candidate/CandidateProfile.spec.ts).
-- [x] Implement Google OIDC sign-in, allowlisted server-side authorization, CSRF-protected local profile persistence, and profile deletion. Store only structured fields and the Google subject; leave real CV uploads disabled. See [ADR 0016](adr/0016-google-oidc-local-candidate-profiles.md), [migration 0014](../db/migrations/0014_candidate_profiles.sql), the [API regressions](../tests/test_api.py), and the [Candidate account UI](../web/src/features/candidate/CandidateProfile.vue).
+- [x] Implement Google OIDC sign-in, allowlisted server-side authorization, CSRF-protected local profile persistence, and profile deletion. Store only structured fields and the Google subject; see ADR 0017 for the subsequent upload flow. See [ADR 0016](adr/0016-google-oidc-local-candidate-profiles.md), [migration 0014](../db/migrations/0014_candidate_profiles.sql), the [API regressions](../tests/test_api.py), and the [Candidate account UI](../web/src/features/candidate/CandidateProfile.vue).
   - Migration 14, restricted-role CRUD, and the authenticated profile HTTP round-trip passed against disposable PostgreSQL 17 with fake OIDC claims. The configured local database and live Google credentials were not used.
 - [x] Review Phase 5 profile changes. [Account tests](../web/src/features/candidate/utils/useCandidateAccount.spec.ts) cover edits during saves and serialized sign-out. [API tests](../tests/test_api.py) cover disabled sign-in, junior experience boundaries, and PostgreSQL Go and R title filtering. The [smoke check](../db/smoke.sql) expects migration 14.
 - [x] Share the padded skill and role picker. See [composable tests](../web/src/shared/utils/useChipSelect.spec.ts) and [shared selection tests](../web/src/shared/ChipSelect.spec.ts).
@@ -326,7 +334,8 @@ Record progress and verification links under the relevant item as work lands.
 - [x] Display selected titles as removable chips inside the candidate role search and clear the query after selection. See [component tests](../web/src/features/candidate/CandidateProfile.spec.ts).
 - [x] Accept Enter during candidate role search for a single incoming match. See the [role picker regression](../web/src/features/candidate/CandidateProfile.spec.ts).
 - [x] Support Enter for a unique skill suggestion or exact match. See the [keyboard regression](../web/src/features/candidate/CandidateProfile.spec.ts).
-- [x] User confirmed live Google sign-in in a private browser window. See the [local OAuth setup and verification guide](google-sign-in.md).
+- [x] [PR #5](https://github.com/myapos/career-signal/pull/5) passed all five checks and is ready to merge. Database foundation and frontend tests passed on both push and pull request. GitGuardian detected no secrets.
+- [x] User confirmed live Google sign-in in both regular and private browser windows. See the [local OAuth setup and verification guide](google-sign-in.md).
 - [ ] Apply migration 14 to the configured local PostgreSQL database if pending and verify save, sign-out, reload after sign-in, and deletion with a disposable profile. Automated tests use fake identity claims; live credentials are not configured in this environment. Google MFA is not enforced or verified by the application; any required second-factor guarantee needs an enforced Google policy or a separate MFA design.
 - [ ] Build the skill-investment simulator to compare baseline and proposed-skill matches, then estimate one- and two-year low, base, and high scenarios with coverage and backtesting.
 - [ ] Verify the Phase 5 exit gate with a broader labeled sample. Record unsupported-claim and match-relevance results, forecast evidence and backtesting results, and confirm cloud transmission is off by default.

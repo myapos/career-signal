@@ -275,8 +275,13 @@ def extract_description_skills(value: object) -> tuple[str, ...] | None:
 
 def match_skill_labels(text: str) -> tuple[str, ...]:
     """Match tracked technology names in plain text."""
-    return tuple(
-        label
+    return tuple(skill_positions(text))
+
+
+def skill_positions(text: str) -> dict[str, int]:
+    """Locate the first mention of each tracked skill for review."""
+    return {
+        label: match.start()
         for label, pattern in _DESCRIPTION_PATTERNS.items()
-        if pattern.search(text)
-    )
+        if (match := pattern.search(text))
+    }

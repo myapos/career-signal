@@ -5,7 +5,7 @@ from shutil import which
 import pytest
 
 from careersignal.candidate_documents import (
-    DocumentFormat,
+    SampleDocumentFormat,
     fictional_document_text,
 )
 from careersignal.candidate_profile import (
@@ -16,7 +16,7 @@ from careersignal.candidate_profile import (
 
 @pytest.mark.parametrize("document_format", ["docx", "pdf"])
 def test_document_retains_skill_evidence(
-    document_format: DocumentFormat,
+    document_format: SampleDocumentFormat,
 ) -> None:
     if document_format == "pdf" and which("pdftotext") is None:
         pytest.skip("Install pdftotext to test the PDF preview")

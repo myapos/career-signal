@@ -71,12 +71,16 @@ describe('CandidateProfile career guidance', () => {
 
     try {
       await vi.waitFor(() => {
+        expect(host.querySelector('input[type=file]')).toBeNull()
         expect(host.querySelector('.evidence input[value="Python"]')).toBeTruthy()
       })
       host.querySelector<HTMLInputElement>('.evidence input[value="Python"]')!.click()
       const search = host.querySelector<HTMLInputElement>(
         '.career-guidance input[role="combobox"]',
       )!
+      expect(
+        host.querySelector('.career-guidance .select-heading label')?.textContent,
+      ).toBe('Search target role titles')
       search.focus()
       await vi.waitFor(() => {
         expect(search.getAttribute('aria-expanded')).toBe('true')
@@ -200,7 +204,7 @@ describe('CandidateProfile career guidance', () => {
     try {
       await vi.waitFor(() => {
         expect(host.querySelector('button[aria-label="Save profile"] svg')).toBeTruthy()
-        expect(host.querySelector('.evidence input[value="Python"]')).toBeTruthy()
+        expect(host.querySelector('input[aria-label="Choose a CV"]')).toBeTruthy()
       })
       const skillInput = host.querySelector<HTMLInputElement>(
         '.skill-search-control input',

@@ -7,8 +7,10 @@ from typing import Literal
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
-DocumentFormat = Literal["pdf", "docx"]
-DOCUMENT_FORMATS = ("pdf", "docx")
+DocumentFormat = Literal["pdf", "docx", "odt"]
+SampleDocumentFormat = Literal["pdf", "docx"]
+DOCUMENT_FORMATS = ("pdf", "docx", "odt")
+SAMPLE_DOCUMENT_FORMATS = ("pdf", "docx")
 _MAX_BYTES = 64 * 1024
 _WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
@@ -60,9 +62,9 @@ def _docx_text(document: bytes) -> str:
     )
 
 
-def fictional_document_text(document_format: DocumentFormat) -> str:
+def fictional_document_text(document_format: SampleDocumentFormat) -> str:
     """Load a fixed package resource. No caller-supplied paths are accepted."""
-    if document_format not in DOCUMENT_FORMATS:
+    if document_format not in SAMPLE_DOCUMENT_FORMATS:
         raise CandidateDocumentError("Choose PDF or DOCX")
     resource = files("careersignal").joinpath(
         "fixtures", f"alex-demo.{document_format}"

@@ -22,6 +22,7 @@ ADRs capture consequential decisions and their trade-offs. Proposed records are 
 | [0014](0014-candidate-experience-and-employment-ranking.md) | Accepted | Use experience relevance and strict employment filtering |
 | [0015](0015-evidence-backed-career-guidance.md) | Accepted | Derive career path guidance from current job evidence |
 | [0016](0016-google-oidc-local-candidate-profiles.md) | Accepted | Use Google OIDC and local structured candidate profiles |
+| [0017](0017-local-cv-import.md) | Accepted | Review skills from locally parsed CVs before saving |
 
 ## Template
 

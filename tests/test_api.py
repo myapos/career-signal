@@ -2,7 +2,10 @@
 
 import os
 from decimal import Decimal
+from io import BytesIO
+from pathlib import Path
 from uuid import UUID, uuid4
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import psycopg
 import pytest
@@ -17,6 +20,26 @@ from careersignal.candidate_profile_repository import (
     get_profile,
     save_profile,
 )
+from careersignal.cv_worker import MAX_FILE
+
+
+def _odt_document() -> bytes:
+    data = BytesIO()
+    xml = (
+        b"<office:document-content "
+        b'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+        b'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
+        b"<office:body><office:text><text:p>Python</text:p>"
+        b"</office:text></office:body></office:document-content>"
+    )
+    with ZipFile(data, "w") as archive:
+        archive.writestr(
+            "mimetype",
+            b"application/vnd.oasis.opendocument.text",
+            ZIP_STORED,
+        )
+        archive.writestr("content.xml", xml, ZIP_DEFLATED)
+    return data.getvalue()
 
 
 class FakeGoogleClient:
@@ -56,6 +79,7 @@ def test_candidate_profile_requires_authentication(
     monkeypatch.delenv("CAREERSIGNAL_DATABASE_URL", raising=False)
     with TestClient(app) as client:
         response = client.get("/api/v1/candidate/profile")
+        assert client.post("/api/v1/candidate/cv/pdf").status_code == 401
         assert response.status_code == 401
 
 
@@ -222,8 +246,56 @@ def test_candidate_profile_is_owned_and_csrf_protected(
             assert empty_profile.json() is None
             assert empty_profile.headers["cache-control"] == "no-store"
 
+            url = "/api/v1/candidate/cv/docx"
+            headers = {
+                "X-CSRF-Token": csrf_token,
+                "Content-Type": (
+                    "application/vnd.openxmlformats-officedocument."
+                    "wordprocessingml.document"
+                ),
+            }
+            assert client.post(url).status_code == 403
+            assert (
+                client.post(
+                    url, headers={"X-CSRF-Token": csrf_token}
+                ).status_code
+                == 415
+            )
+            invalid = client.post(url, headers=headers, content=b"private")
+            assert invalid.status_code == 422
+            assert "private" not in invalid.text
+            oversized = client.post(
+                url, headers=headers, content=b"x" * (MAX_FILE + 1)
+            )
+            assert oversized.status_code == 413
+            sample = Path(api.__file__).parent / "fixtures/alex-demo.docx"
+            preview = client.post(
+                url, headers=headers, content=sample.read_bytes()
+            )
+            assert preview.status_code == 200
+            assert preview.headers["cache-control"] == "no-store"
+            assert "Python" in {s["skill"] for s in preview.json()["skills"]}
+            odt_preview = client.post(
+                "/api/v1/candidate/cv/odt",
+                headers={
+                    "X-CSRF-Token": csrf_token,
+                    "Content-Type": "application/vnd.oasis.opendocument.text",
+                },
+                content=_odt_document(),
+            )
+            assert odt_preview.status_code == 200
+            assert "Python" in {
+                s["skill"] for s in odt_preview.json()["skills"]
+            }
+            assert not saved_profiles
+
+            reviewed = next(
+                item["skill"]
+                for item in preview.json()["skills"]
+                if item["skill"] == "Python"
+            )
             profile = {
-                "skills": ["Python"],
+                "skills": [reviewed],
                 "experience": "Reviewed experience",
                 "experience_years": 5,
                 "seniority": "mid",
@@ -258,6 +330,10 @@ def test_candidate_profile_is_owned_and_csrf_protected(
             assert saved.headers["cache-control"] == "no-store"
             assert saved.json() == profile
             assert saved_accounts == [account_id]
+            monkeypatch.setattr(
+                api, "get_profile", lambda _db, _id: saved_profiles[-1]
+            )
+            assert client.get("/api/v1/candidate/profile").json() == profile
             assert saved_profiles == [profile]
 
             no_csrf_logout = client.post("/api/v1/auth/logout")

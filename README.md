@@ -4,6 +4,20 @@ CareerSignal is a local-first, open-source career and job-market intelligence pl
 
 **Under active development.** Market intelligence is complete; candidate profiles and matching are in progress.
 
+## Local CV import
+
+On the private Linux installation, [configure Google sign-in](docs/google-sign-in.md).
+Install Poppler for PDF support (`sudo apt install poppler-utils` on Ubuntu).
+DOCX and ODT use the Python standard library. Keep sign-in disabled in the public demo.
+
+1. Sign in and open **Candidate → Import skills from your CV**.
+2. Choose a PDF, DOCX, or ODT up to 2 MiB with selectable text. For a test, use the [fictional DOCX](src/careersignal/fixtures/alex-demo.docx).
+3. Review each excerpt, check the skills you use and choose **Add selected skills** or use **Add all skills** to include every suggestion. Existing entries stay in the draft.
+4. Choose **Save profile** to persist your reviewed changes. Reload to verify them.
+
+The local API processes the file in memory. Dismiss the preview to clear its excerpts.
+Scans need manual entry. The parser suggests catalog skills only and leaves other fields for you to complete.
+
 ## Local database
 
 Copy `.env.example` to `.env` and set separate values for `CAREERSIGNAL_DB_PASSWORD` and `CAREERSIGNAL_APP_DB_PASSWORD`. Generate the application password with `openssl rand -hex 24` so it can also be used in a connection URL. Then run:

@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 import psycopg
 
 from careersignal.candidate_documents import (
-    DOCUMENT_FORMATS,
+    SAMPLE_DOCUMENT_FORMATS,
     CandidateDocumentError,
     fictional_document_text,
 )
@@ -203,7 +203,7 @@ def main() -> int:
     preview = subcommands.add_parser(
         "candidate-preview", help="Review skills from a fictional CV"
     )
-    preview.add_argument("--format", choices=DOCUMENT_FORMATS)
+    preview.add_argument("--format", choices=SAMPLE_DOCUMENT_FORMATS)
     ingest_parser = subcommands.add_parser("ingest-fictional")
     ingest_parser.add_argument("--run-id", type=UUID)
     live_parser = subcommands.add_parser("ingest")

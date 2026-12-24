@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CvImport from '@/features/candidate/CvImport.vue'
 import { Info, LogOut, Save } from '@lucide/vue'
 import ChipSelect from '@/shared/ChipSelect.vue'
 import { onMounted, watch } from 'vue'
@@ -116,9 +117,10 @@ onMounted(() => {
       The sample CV could not be loaded.
     </RetryAlert>
     <template v-if="!accountLoading && !profileFailed">
+      <CvImport v-if="session?.authenticated && session.csrf_token && !signingOut" v-model="selectedSkills" :token="session.csrf_token" />
       <fieldset>
         <legend>Skills in this profile</legend>
-        <p>Search for a skill or select one from the sample CV below.</p>
+        <p>Search for a skill to add it to your profile.</p>
         <ChipSelect
           v-model="skillSearch"
           class="skill-search-control"
@@ -147,7 +149,7 @@ onMounted(() => {
           The available skill list could not be loaded.
         </RetryAlert>
       </fieldset>
-      <fieldset v-if="draft">
+      <fieldset v-if="draft && !session?.authenticated">
         <legend>Fictional sample CV skill evidence</legend>
         <p>Select any evidence-backed skills that are accurate for your profile.</p>
         <p v-if="!evidenceBySkill.size">The sample has no recognized skills.</p>
@@ -307,11 +309,11 @@ onMounted(() => {
         <ChipSelect
           v-model="roleSearch"
           class="role-search-select"
-          title="Search role titles"
+          title="Search target role titles"
           placeholder="e.g. Data Engineer"
-          clear-label="Clear role title search"
-          :help="`Select up to three roles. ${selectedRoles.length} of 3 selected.`"
-          clear-all-label="Clear all roles"
+          clear-label="Clear target role title search"
+          :help="`Select up to three target role titles. ${selectedRoles.length} of 3 selected.`"
+          clear-all-label="Clear all target role titles"
           @clear-all="selectedRoles = []"
           :selected="selectedRoles"
           :options="roleOptions"
@@ -323,17 +325,17 @@ onMounted(() => {
           @remove="removeRole($event.value)"
         >
           <template #status>
-            <p v-if="roleSearch.trim().length === 1">Type at least two characters to search role titles.</p>
-            <LoadingRows v-else-if="loadingRoles || roleSearchPending" label="Searching role titles…" />
+            <p v-if="roleSearch.trim().length === 1">Type at least two characters to search target role titles.</p>
+            <LoadingRows v-else-if="loadingRoles || roleSearchPending" label="Searching target role titles…" />
             <RetryAlert
               v-else-if="roleSearchFailed"
               severity="error"
-              retry-label="Retry role search"
+              retry-label="Retry target role title search"
               @retry="searchRoles"
             >
-              Role titles could not be searched.
+              Target role titles could not be searched.
             </RetryAlert>
-            <p v-else role="status">No current roles match this title search.</p>
+            <p v-else role="status">No target role titles match this search.</p>
           </template>
           <template #default="{ item }">
             {{ item.label }} · {{ item.covered_jobs }} of {{ item.jobs }} jobs with descriptions

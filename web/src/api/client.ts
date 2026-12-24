@@ -64,3 +64,24 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }
+
+export type CvDocumentFormat = 'pdf' | 'docx' | 'odt'
+
+const cvMediaTypes: Record<CvDocumentFormat, string> = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  odt: 'application/vnd.oasis.opendocument.text',
+}
+
+export function previewDocument<T>(file: File, kind: CvDocumentFormat, token: string, signal: AbortSignal) {
+  return request<T>('/candidate/cv/' + kind, {
+    method: 'POST',
+    headers: {
+      'X-CSRF-Token': token,
+      'Content-Type': cvMediaTypes[kind],
+    },
+    body: file,
+    signal,
+    cache: 'no-store',
+  })
+}

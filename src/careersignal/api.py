@@ -54,6 +54,8 @@ from careersignal.candidate_profile_repository import (
     save_profile,
 )
 from careersignal.candidate_skill_catalog import CANDIDATE_SKILL_CATALOG
+from careersignal.cv_import import preview_cv
+from careersignal.cv_worker import MAX_FILE
 from careersignal.data_quality import quality_report
 from careersignal.provider_status import ATTRIBUTION, provider_status
 from careersignal.read_models import (
@@ -495,6 +497,44 @@ def delete_candidate_profile(
     request.session.clear()
     response.status_code = 204
     disable_response_cache(response)
+
+
+@app.post("/api/v1/candidate/cv/{kind}")
+async def candidate_cv(
+    kind: Literal["pdf", "docx", "odt"],
+    request: Request,
+    response: Response,
+    database: CandidateReadDatabase,
+    x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+) -> CandidateDraft:
+    """Preview one document without saving it or changing a profile."""
+    disable_response_cache(response)
+    require_csrf(request, x_csrf_token)
+    await asyncio.to_thread(require_current_account, database, request)
+    media = {
+        "pdf": "application/pdf",
+        "docx": (
+            "application/vnd.openxmlformats-officedocument."
+            "wordprocessingml.document"
+        ),
+        "odt": "application/vnd.oasis.opendocument.text",
+    }
+    if request.headers.get("content-type") != media[kind]:
+        raise HTTPException(415, "Choose a PDF, DOCX, or ODT file.")
+    size = request.headers.get("content-length", "0")
+    if not size.isdecimal() or len(size) > 8 or int(size) > MAX_FILE:
+        raise HTTPException(413, "CV exceeds 2 MiB.")
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_FILE:
+            raise HTTPException(413, "CV exceeds 2 MiB.")
+        data.extend(chunk)
+    try:
+        return await asyncio.to_thread(preview_cv, bytes(data), kind)
+    except CandidateDocumentError:
+        raise HTTPException(
+            422, "Choose a valid PDF, DOCX, or ODT with selectable text."
+        ) from None
 
 
 @app.get("/api/v1/candidate/fictional")

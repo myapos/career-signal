@@ -80,7 +80,8 @@ Execution progress is maintained separately in [STATUS.md](STATUS.md). The roadm
 
 **Outcomes**
 
-- Build and demonstrate PDF/DOCX import with fictional CV templates and generated candidate details. Require OAuth 2.0-based sign-in and authorization before enabling real CV uploads or persistent candidate profiles. Keep CV processing local by default, with reviewed structured profiles and deletion controls.
+- Build and demonstrate PDF/DOCX/ODT import with fictional CV templates and generated candidate details. Require OAuth 2.0-based sign-in and authorization before enabling real CV uploads or persistent candidate profiles. Keep CV processing local by default, with reviewed structured profiles and deletion controls.
+- Enable signed-in candidates to upload a text-based PDF, DOCX, or ODT, review detected skills alongside supporting excerpts, and save confirmed skills locally. Keep manual entry and fictional previews available. See [ADR 0017](adr/0017-local-cv-import.md).
 - Candidate editor covering experience, seniority, domain knowledge, career goals, preferred employment conditions, location/remote preferences, and evidence for extracted facts.
 - Versioned skill taxonomy and evidence-bound extraction evaluation.
 - Explainable deterministic matching with configurable criteria, required/preferred distinctions, experience relevance, seniority/eligibility checks, unknown handling, component evidence, personalized ranking, and an optional semantic signal experiment.

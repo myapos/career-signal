@@ -111,7 +111,7 @@ The initial provider portfolio is sufficient for Milestone 1. Broader EU onsite 
 ## 7. Planned product features
 
 - **Market intelligence:** deterministic aggregates, dataset caveats, ECharts/D3 dashboard, coverage and freshness.
-- **Candidate intelligence:** local PDF/DOCX parsing, reviewed structured profile, explainable matching, skill gaps, simulations.
+- **Candidate intelligence:** local PDF/DOCX/ODT parsing, reviewed structured profile, explainable matching, skill gaps, simulations.
 - **Agent workflows:** LangGraph only for stateful, bounded reasoning; checkpoints, verification, streaming progress, evaluation.
 - **Automation:** n8n for schedules and integrations, not reasoning or duplicate business logic.
 - **Applications:** saved roles, statuses, grounded drafts, reminders, explicit approval and idempotent external actions.
@@ -122,7 +122,7 @@ These requirements describe the intended capabilities as each area matures. The 
 
 - **Job discovery and search:** user-configurable providers, company watchlists, scheduled and on-demand discovery, and filters for title, skills, company, location, seniority, salary, employment type, work policy, geographic eligibility, source, and freshness. Results expose original links, contributing source records, saved-job state, and personalized ranking when a reviewed candidate profile exists.
 - **Market intelligence and visualization:** canonical-job counts, companies, skills, roles, seniority, locations, work policies, employment types, published salary distributions, historical trends, emerging skills, hiring activity, co-occurrence, technology-stack groupings, comparisons, coverage and freshness. Views include accessible tables and justified interactive charts with filters, tooltips, and drill-down to underlying jobs.
-- **Candidate intelligence:** PDF/DOCX import, reviewed profile editing, technical skills, experience, seniority, domain knowledge, goals, preferred conditions, remote/location preferences, evidence-bound extraction, unsupported-claim checks, and local-only processing by default.
+- **Candidate intelligence:** PDF/DOCX/ODT import, reviewed profile editing, technical skills, experience, seniority, domain knowledge, goals, preferred conditions, remote/location preferences, evidence-bound extraction, unsupported-claim checks, and local-only processing by default.
 - **Explainable matching and career intelligence:** configurable deterministic scoring, required/preferred skills, experience and seniority relevance, geographic/employment eligibility, explicit unknowns, optional evaluated semantic signals, component explanations, skill gaps, target-role and transition analysis, learning priorities and roadmaps, portfolio projects, interview preparation, and evidence-grounded career-path comparisons. Scores are not hiring probabilities.
 - **AI assistance and workflows:** grounded conversational job, CV, market, company, and career assistance; contextual follow-ups; privacy-aware history; citations to records; streaming; typed tools; conditional and parallel routing; verification; bounded loops; checkpoints; resumability; recovery; human interruptions; structured outputs; and execution visualization. Deterministic application services remain preferred when reasoning is unnecessary.
 - **Automation and applications:** version-controlled n8n workflows for ingestion, company monitoring, alerts, weekly reports, notifications, email, and reminders; saved jobs; Kanban application tracking and history; grounded documents and email drafts; attachments; response tracking and analytics; explicit approval; dry runs; and idempotent external actions.
@@ -207,4 +207,4 @@ The live public demo uses real listings from approved providers that permit publ
 
 ### Access policy
 
-The initial local installation is accessible only from the host computer. Phase 5 import and profile development uses fictional CV templates with generated candidate details. OAuth 2.0-based sign-in and authorization are required before enabling real CV uploads or persistent candidate profiles. The public demo runs separately with job data.
+The initial local installation is accessible only from the host computer. Phase 5 includes fictional previews and an [authenticated PDF/DOCX/ODT import](adr/0017-local-cv-import.md). Candidates review suggested skills before saving. Raw files and extracted text are transient. OAuth 2.0-based sign-in and authorization are required before enabling real CV uploads or persistent candidate profiles. The public demo runs separately with job data.

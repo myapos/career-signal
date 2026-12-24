@@ -173,7 +173,7 @@ The API checks your verified email and stores Google’s account identifier
 (`sub`) as the identity key. It discards the email and Google tokens.
 Your selected skills and structured details stay in the PostgreSQL database
 configured by `CAREERSIGNAL_DATABASE_URL`. The sample CV and its source text
-remain transient. Real CV uploads are disabled.
+remain transient. Signed-in users can [import and review CV skills](../README.md#local-cv-import).
 
 See [the sign-in architecture decision](adr/0016-google-oidc-local-candidate-profiles.md)
 and [Google’s OpenID Connect guide](https://developers.google.com/identity/openid-connect/openid-connect).
