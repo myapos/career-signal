@@ -92,4 +92,20 @@ SELECT NOT EXISTS (
     INSERT INTO careersignal.schema_migrations (version) VALUES (12);
 \endif
 
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 13
+) AS apply_v13 \gset
+\if :apply_v13
+    \ir migrations/0013_description_skill_priorities.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (13);
+\endif
+
+SELECT NOT EXISTS (
+    SELECT FROM careersignal.schema_migrations WHERE version = 14
+) AS apply_v14 \gset
+\if :apply_v14
+    \ir migrations/0014_candidate_profiles.sql
+    INSERT INTO careersignal.schema_migrations (version) VALUES (14);
+\endif
+
 COMMIT;

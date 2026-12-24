@@ -2,7 +2,7 @@
 
 CareerSignal is a local-first, open-source career and job-market intelligence platform. Its long-term goal is to combine multi-source job discovery, explainable candidate matching, market analytics, and approval-gated career workflows in a production-quality reference implementation.
 
-**Under active development.** Milestone 1 is complete. Market intelligence is the next phase.
+**Under active development.** Market intelligence is complete; candidate profiles and matching are in progress.
 
 ## Local database
 
@@ -112,6 +112,15 @@ uv run --env-file .env --no-sync uvicorn careersignal.api:app --host 127.0.0.1 -
 Open [the interactive API docs](http://127.0.0.1:8000/docs). The read API exposes
 paged canonical jobs, job details with source evidence, provider status, and a
 market summary. It reads stored data without triggering provider syncs.
+
+### Google sign-in and local candidate profiles
+
+Follow the [Google OAuth 2.0 sign-in guide](docs/google-sign-in.md) to create a
+development project, register the web client, configure `.env`, and test profile
+persistence. The guide includes a check for missing settings that keeps secrets private.
+
+Google verifies your identity through OpenID Connect. CareerSignal saves your
+profile in PostgreSQL. You can try the fictional sample without configuring Google.
 
 ### Vue dashboard
 

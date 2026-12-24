@@ -8,7 +8,7 @@ import pytest
 
 from careersignal.ingestion import ingest
 from careersignal.ingestion_repository import PostgresIngestionStore
-from careersignal.providers import FictionalProvider
+from careersignal.providers import FictionalProvider, ProviderJob
 
 
 def test_ingestion_retries_and_later_observations() -> None:
@@ -46,3 +46,37 @@ def test_ingestion_retries_and_later_observations() -> None:
             (run_id, later_run),
         ).fetchall()
         assert rows == [("Data Engineer", 2), ("Platform Engineer", 2)]
+
+
+def test_store_description_skill_priorities() -> None:
+    """Persist classification alongside versioned observation evidence."""
+    database_url = os.getenv("CAREERSIGNAL_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("Set CAREERSIGNAL_TEST_DATABASE_URL for PostgreSQL")
+
+    run_id = uuid4()
+    priorities = {"required": {"Python": "requirements"}, "preferred": {}}
+    job = ProviderJob(
+        "priority-listing",
+        "Engineer",
+        "Fictional Labs",
+        "https://example.invalid/priority",
+        description_skills=("Python",),
+        description_skill_priorities=priorities,
+    )
+    with (
+        psycopg.connect(database_url) as connection,
+        connection.transaction(force_rollback=True),
+    ):
+        PostgresIngestionStore(connection).save_run(
+            run_id, "fictional", (job,)
+        )
+        row = connection.execute(
+            """
+            SELECT description_skills, description_skill_version,
+                   description_skill_priorities
+            FROM careersignal.source_records WHERE run_id = %s
+            """,
+            (run_id,),
+        ).fetchone()
+        assert row == (["Python"], "jobicy.jobDescription/v7", priorities)

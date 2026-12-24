@@ -12,11 +12,13 @@ export function useDashboard(pathname: string) {
   const path = pathname.replace(/\/$/, '')
   const isMarket = path === '/market'
   const isWatchlist = path === '/watchlist'
-  const title = `CareerSignal · ${isWatchlist ? 'Watchlist' : isMarket ? 'Market' : 'Jobs'}`
+  const isCandidate = path === '/candidate'
+  const isAccount = path === '/account'
+  const title = `CareerSignal · ${isAccount ? 'My Account' : isCandidate ? 'Candidate' : isWatchlist ? 'Watchlist' : isMarket ? 'Market' : 'Jobs'}`
 
   onMounted(() => {
-    if (!isWatchlist) void loadMarket()
+    if (!isWatchlist && !isCandidate && !isAccount) void loadMarket()
   })
 
-  return { summary, providers, marketError, loadMarket, refreshRevision, refreshDashboard, isMarket, isWatchlist, title }
+  return { summary, providers, marketError, loadMarket, refreshRevision, refreshDashboard, isMarket, isWatchlist, isCandidate, isAccount, title }
 }

@@ -34,6 +34,7 @@ class ProviderJob:
     salary: PublishedSalary | None = None
     eligibility: str | None = None
     description_skills: tuple[str, ...] | None = None
+    description_skill_priorities: dict[str, dict[str, str]] | None = None
 
 
 class ProviderError(RuntimeError):

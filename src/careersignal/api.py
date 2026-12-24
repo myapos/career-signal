@@ -4,23 +4,66 @@ import asyncio
 import logging
 import os
 import re
-from collections.abc import AsyncIterator, Iterator
+import secrets
+from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import asynccontextmanager, suppress
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 import psycopg
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from authlib.integrations.base_client.errors import (
+    OAuthError,
+)
+from fastapi import (
+    Body,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+)
+from fastapi.responses import RedirectResponse, Response
 from psycopg import Connection
+from pydantic import BaseModel, Field, field_validator
+from starlette.middleware.sessions import SessionMiddleware
 
+from careersignal.candidate_auth import (
+    AuthConfigurationError,
+    GoogleAuthSettings,
+    google_auth_settings,
+    google_oauth,
+    require_csrf,
+    session_account_id,
+)
+from careersignal.candidate_documents import (
+    CandidateDocumentError,
+    fictional_document_text,
+)
+from careersignal.candidate_profile import (
+    CandidateDraft,
+    fictional_candidate_preview,
+)
+from careersignal.candidate_profile_repository import (
+    account_exists,
+    create_or_get_account,
+    delete_account,
+    get_profile,
+    save_profile,
+)
+from careersignal.candidate_skill_catalog import CANDIDATE_SKILL_CATALOG
 from careersignal.data_quality import quality_report
 from careersignal.provider_status import ATTRIBUTION, provider_status
 from careersignal.read_models import (
     SALARY_SAMPLE_MINIMUM,
     JobFilters,
     count_current_jobs,
+    current_career_guidance,
+    current_career_roles,
     current_jobs,
+    current_skill_matches,
     eligibility_options,
     job_detail,
     market_breakdowns,
@@ -73,6 +116,23 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="CareerSignal", lifespan=lifespan)
 logger = logging.getLogger("uvicorn.error")
 Database = Connection[tuple[object, ...]]
+configured_session_secret = os.getenv("CAREERSIGNAL_SESSION_SECRET")
+session_secret = configured_session_secret or secrets.token_urlsafe(nbytes=32)
+cookie_secure = (
+    os.getenv("CAREERSIGNAL_SESSION_COOKIE_SECURE", "false").strip().casefold()
+)
+if cookie_secure not in {"true", "false"}:
+    raise ValueError(
+        "CAREERSIGNAL_SESSION_COOKIE_SECURE must be true or false"
+    )
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=session_secret,
+    session_cookie="careersignal_session",
+    max_age=43_200,
+    same_site="lax",
+    https_only=cookie_secure == "true",
+)
 
 
 def read_database() -> Iterator[Database]:
@@ -101,6 +161,485 @@ def read_database() -> Iterator[Database]:
 
 
 ReadDatabase = Annotated[Database, Depends(read_database)]
+
+
+def write_database() -> Iterator[Database]:
+    """Open one bounded write transaction for a request."""
+    url = os.getenv("CAREERSIGNAL_DATABASE_URL")
+    if not url:
+        raise HTTPException(503, "Database configuration is missing")
+    try:
+        with psycopg.connect(url, connect_timeout=3) as connection:
+            connection.execute("SET LOCAL statement_timeout = '5s'")
+            yield connection
+    except psycopg.Error as error:
+        logger.warning(
+            "Database write failed (sqlstate=%s)",
+            error.sqlstate or "unavailable",
+        )
+        detail = "Database write unavailable"
+        if error.sqlstate in {"42P01", "42703"}:
+            detail = "Database schema is outdated. Apply the local migrations."
+        elif error.sqlstate == "42501":
+            detail = "Database role is missing write access."
+        raise HTTPException(503, detail) from None
+
+
+WriteDatabase = Annotated[Database, Depends(write_database)]
+
+
+def authenticated_read_database(request: Request) -> Iterator[Database]:
+    """Require sign-in before opening a profile read transaction."""
+    if session_account_id(request, configured_google_auth()) is None:
+        raise HTTPException(401, "Sign in to access your local profile.")
+    yield from read_database()
+
+
+CandidateReadDatabase = Annotated[
+    Database, Depends(authenticated_read_database)
+]
+
+
+def authenticated_write_database(request: Request) -> Iterator[Database]:
+    """Require sign-in before opening a profile write transaction."""
+    if session_account_id(request, configured_google_auth()) is None:
+        raise HTTPException(401, "Sign in to access your local profile.")
+    yield from write_database()
+
+
+CandidateWriteDatabase = Annotated[
+    Database, Depends(authenticated_write_database)
+]
+
+
+def configured_google_auth() -> GoogleAuthSettings | None:
+    """Load auth settings and surface partial local configuration."""
+    try:
+        return google_auth_settings()
+    except AuthConfigurationError as error:
+        raise HTTPException(503, str(error)) from error
+
+
+def disable_response_cache(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+
+
+def require_current_account(database: Database, request: Request) -> UUID:
+    """Verify that the session's local account has not been deleted."""
+    account_id = session_account_id(request, configured_google_auth())
+    if account_id is None or not account_exists(database, account_id):
+        request.session.clear()
+        raise HTTPException(401, "Sign in to access your local profile.")
+    return account_id
+
+
+class CandidateCareerRole(BaseModel):
+    """A current role group with description evidence coverage."""
+
+    value: str
+    label: str
+    jobs: int
+    covered_jobs: int
+    oldest_observation: datetime
+    latest_observation: datetime
+
+
+class CandidateCareerSkillSource(BaseModel):
+    """An attributed current listing supporting one role skill."""
+
+    title: str
+    source_url: str
+    provider_id: str
+    observed_at: datetime
+    attribution: str = ""
+
+
+class CandidateCareerSkill(BaseModel):
+    """Distinct-job counts and source examples for a role skill."""
+
+    label: str
+    jobs: int
+    required_jobs: int
+    preferred_jobs: int
+    selected: bool
+    examples: list[CandidateCareerSkillSource]
+
+
+class CandidateCareerPath(BaseModel):
+    """A role's evidence-backed skill profile."""
+
+    value: str
+    label: str
+    jobs: int
+    covered_jobs: int
+    oldest_observation: datetime
+    latest_observation: datetime
+    skills: list[CandidateCareerSkill]
+
+
+class CandidateCareerGuidance(BaseModel):
+    """Compared paths with explainable skill evidence."""
+
+    roles: list[CandidateCareerPath]
+
+
+class CandidateCareerGuidanceRequest(BaseModel):
+    """Selected candidate skills and up to three current role groups."""
+
+    skills: list[str] = Field(
+        min_length=1, max_length=len(CANDIDATE_SKILL_CATALOG)
+    )
+    roles: list[Annotated[str, Field(min_length=1, max_length=400)]] = Field(
+        min_length=1, max_length=3
+    )
+
+
+class CandidateProfileData(BaseModel):
+    """Structured, locally persisted candidate profile fields."""
+
+    skills: list[str] = Field(
+        default_factory=list, max_length=len(CANDIDATE_SKILL_CATALOG)
+    )
+    experience: str = Field(default="", max_length=5000)
+    experience_years: Annotated[
+        int | None, Field(strict=True, ge=0, le=60)
+    ] = None
+    seniority: Literal[
+        "",
+        "entry",
+        "junior",
+        "mid",
+        "senior",
+        "lead",
+        "principal",
+        "executive",
+    ] = ""
+    domain: str = Field(default="", max_length=500)
+    goals: str = Field(default="", max_length=5000)
+    location: str = Field(default="", max_length=120)
+    work_policy: Literal["", "remote", "hybrid", "onsite"] = ""
+    employment_type: Literal[
+        "",
+        "full_time",
+        "part_time",
+        "contract",
+        "freelance",
+        "internship",
+        "temporary",
+    ] = ""
+
+    @field_validator("skills")
+    @classmethod
+    def validate_skills(cls, skills: list[str]) -> list[str]:
+        if len(skills) != len(set(skills)):
+            raise ValueError("Skill selections must be unique.")
+        if any(skill not in CANDIDATE_SKILL_CATALOG for skill in skills):
+            raise ValueError("Choose recognized skill labels.")
+        return skills
+
+    @field_validator("experience_years", mode="before")
+    @classmethod
+    def normalize_empty_experience_years(cls, value: object) -> object:
+        return None if value == "" else value
+
+    @field_validator("experience", "domain", "goals", "location")
+    @classmethod
+    def reject_null_characters(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Text fields must not contain null characters.")
+        return value
+
+
+@app.get("/api/v1/auth/session")
+def auth_session(request: Request, response: Response) -> dict[str, object]:
+    """Report sign-in availability and the current same-origin CSRF token."""
+    disable_response_cache(response)
+    settings = configured_google_auth()
+    enabled = settings is not None
+    if not enabled:
+        request.session.clear()
+    account_id = session_account_id(request, settings)
+    csrf_token = request.session.get("csrf_token")
+    return {
+        "enabled": enabled,
+        "authenticated": account_id is not None,
+        "email": settings.allowed_email if settings and account_id else None,
+        "csrf_token": (
+            csrf_token if account_id and isinstance(csrf_token, str) else None
+        ),
+    }
+
+
+@app.get("/api/v1/auth/google")
+async def google_login(request: Request) -> Response:
+    """Start Google's server-side OIDC authorization-code flow."""
+    settings = configured_google_auth()
+    if settings is None:
+        raise HTTPException(503, "Google sign-in is not configured.")
+    client = google_oauth(settings).create_client("google")
+    if client is None:
+        raise HTTPException(503, "Google sign-in is unavailable.")
+    response = await client.authorize_redirect(request, settings.redirect_uri)
+    if not isinstance(response, Response):
+        raise HTTPException(503, "Google sign-in is unavailable.")
+    disable_response_cache(response)
+    return response
+
+
+@app.get("/api/v1/auth/google/callback")
+async def google_callback(
+    request: Request, database: WriteDatabase
+) -> RedirectResponse:
+    """Verify Google's OIDC response and establish a local session."""
+    settings = configured_google_auth()
+    if settings is None:
+        raise HTTPException(503, "Google sign-in is not configured.")
+    client = google_oauth(settings).create_client("google")
+    if client is None:
+        raise HTTPException(503, "Google sign-in is unavailable.")
+    try:
+        token = await client.authorize_access_token(request)
+    except OAuthError:
+        raise HTTPException(
+            401, "Google sign-in could not be verified."
+        ) from None
+    userinfo = token.get("userinfo")
+    if not isinstance(userinfo, Mapping):
+        raise HTTPException(401, "Google sign-in could not be verified.")
+    subject = userinfo.get("sub")
+    email = userinfo.get("email")
+    if (
+        not isinstance(subject, str)
+        or not subject
+        or len(subject) > 255
+        or not isinstance(email, str)
+        or userinfo.get("email_verified") is not True
+        or email.strip().casefold() != settings.allowed_email
+    ):
+        raise HTTPException(403, "This Google account is not authorized.")
+    account_id = create_or_get_account(database, subject)
+    request.session.clear()
+    request.session["verified_email"] = settings.allowed_email
+    request.session["candidate_account_id"] = str(account_id)
+    request.session["csrf_token"] = secrets.token_urlsafe(32)
+    response = RedirectResponse(
+        f"{settings.web_origin}/candidate", status_code=303
+    )
+    disable_response_cache(response)
+    return response
+
+
+@app.post("/api/v1/auth/logout", status_code=204)
+def logout(
+    request: Request,
+    response: Response,
+    x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+) -> None:
+    """End the local browser session after CSRF validation."""
+    require_csrf(request, x_csrf_token)
+    request.session.clear()
+    response.status_code = 204
+    disable_response_cache(response)
+
+
+@app.get("/api/v1/candidate/profile/skills")
+def candidate_profile_skills() -> list[str]:
+    """List skills available for explicit candidate profile selection."""
+    return list(CANDIDATE_SKILL_CATALOG)
+
+
+@app.get(
+    "/api/v1/candidate/profile",
+    response_model=CandidateProfileData | None,
+)
+def candidate_profile(
+    request: Request, response: Response, database: CandidateReadDatabase
+) -> CandidateProfileData | None:
+    """Return only the signed-in account's locally saved profile."""
+    disable_response_cache(response)
+    account_id = require_current_account(database, request)
+    profile = get_profile(database, account_id)
+    return CandidateProfileData.model_validate(profile) if profile else None
+
+
+@app.put(
+    "/api/v1/candidate/profile",
+    response_model=CandidateProfileData,
+)
+def save_candidate_profile(
+    profile: CandidateProfileData,
+    request: Request,
+    response: Response,
+    database: CandidateWriteDatabase,
+    x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+) -> CandidateProfileData:
+    """Save reviewed structured fields for the signed-in local account."""
+    disable_response_cache(response)
+    require_csrf(request, x_csrf_token)
+    account_id = require_current_account(database, request)
+    saved = save_profile(database, account_id, profile.model_dump())
+    return CandidateProfileData.model_validate(saved)
+
+
+@app.delete("/api/v1/candidate/profile", status_code=204)
+def delete_candidate_profile(
+    request: Request,
+    response: Response,
+    database: CandidateWriteDatabase,
+    x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+) -> None:
+    """Delete the local account and its profile, then end the session."""
+    require_csrf(request, x_csrf_token)
+    account_id = require_current_account(database, request)
+    delete_account(database, account_id)
+    request.session.clear()
+    response.status_code = 204
+    disable_response_cache(response)
+
+
+@app.get("/api/v1/candidate/fictional")
+async def fictional_candidate() -> CandidateDraft:
+    """Return skill evidence for a bundled sample."""
+    try:
+        text = fictional_document_text("docx")
+    except CandidateDocumentError as error:
+        raise HTTPException(503, "Sample CV unavailable") from error
+    return fictional_candidate_preview(text, source="fictional-cv-v1.docx")
+
+
+@app.get(
+    "/api/v1/candidate/fictional/career-roles",
+    response_model=list[CandidateCareerRole],
+)
+def fictional_candidate_career_roles(
+    database: ReadDatabase,
+    q: Annotated[str, Query(max_length=120)] = "",
+) -> list[CandidateCareerRole]:
+    """List or search current healthy roles with usable skill descriptions."""
+    query = q.strip()
+    if query and len(query) < 2:
+        raise HTTPException(
+            422, "Search for at least two role-title characters"
+        )
+    return [
+        CandidateCareerRole.model_validate(role)
+        for role in current_career_roles(database, query)
+    ]
+
+
+@app.post(
+    "/api/v1/candidate/fictional/career-guidance",
+    response_model=CandidateCareerGuidance,
+)
+def fictional_candidate_career_guidance(
+    database: ReadDatabase,
+    selection: CandidateCareerGuidanceRequest,
+) -> CandidateCareerGuidance:
+    """Compare selected roles using distinct current job evidence."""
+    if any(label not in CANDIDATE_SKILL_CATALOG for label in selection.skills):
+        raise HTTPException(422, "Choose recognized skill labels")
+    skills = sorted(set(selection.skills))
+    roles = list(dict.fromkeys(selection.roles))
+    role_rows = current_career_guidance(database, skills, roles)
+    guidance = CandidateCareerGuidance(
+        roles=[CandidateCareerPath.model_validate(role) for role in role_rows]
+    )
+    if {role.value for role in guidance.roles} != set(roles):
+        raise HTTPException(
+            422, "Choose current roles with usable description evidence"
+        )
+    for role in guidance.roles:
+        for skill in role.skills:
+            for source in skill.examples:
+                source.attribution = ATTRIBUTION.get(
+                    source.provider_id, (source.provider_id, "")
+                )[0]
+    return guidance
+
+
+class CandidateMatchRequest(BaseModel):
+    """Reviewed skills and optional listing preferences."""
+
+    skills: list[str] = Field(
+        min_length=1, max_length=len(CANDIDATE_SKILL_CATALOG)
+    )
+    work_policy: Literal["remote", "hybrid", "onsite"] | None = None
+    target_seniority: (
+        Literal[
+            "entry",
+            "junior",
+            "mid",
+            "senior",
+            "lead",
+            "principal",
+            "executive",
+        ]
+        | None
+    ) = None
+    eligibility: str | None = Field(default=None, max_length=120)
+    experience_years: Annotated[int | None, Field(ge=0, le=60)] = None
+    employment_type: (
+        Literal[
+            "full_time",
+            "part_time",
+            "contract",
+            "freelance",
+            "internship",
+            "temporary",
+        ]
+        | None
+    ) = None
+
+    @field_validator("experience_years", mode="before")
+    @classmethod
+    def normalize_empty_experience_years(cls, value: object) -> object:
+        return None if value == "" else value
+
+
+@app.post("/api/v1/candidate/fictional/matches")
+def fictional_candidate_matches(
+    database: ReadDatabase,
+    selection: Annotated[
+        CandidateMatchRequest
+        | Annotated[
+            list[str],
+            Field(min_length=1, max_length=len(CANDIDATE_SKILL_CATALOG)),
+        ],
+        Body(),
+    ],
+) -> dict[str, object]:
+    """Compare reviewed candidate choices with current job evidence."""
+    skills = selection if isinstance(selection, list) else selection.skills
+    preference = None if isinstance(selection, list) else selection.work_policy
+    if any(label not in CANDIDATE_SKILL_CATALOG for label in skills):
+        raise HTTPException(422, "Choose recognized skill labels")
+    target = (
+        None if isinstance(selection, list) else selection.target_seniority
+    )
+    eligibility = (
+        None if isinstance(selection, list) else selection.eligibility
+    )
+    experience_years = (
+        None if isinstance(selection, list) else selection.experience_years
+    )
+    employment_type = (
+        None if isinstance(selection, list) else selection.employment_type
+    )
+    matches = current_skill_matches(
+        database,
+        sorted(set(skills)),
+        preference,
+        target,
+        (eligibility or "").strip() or None,
+        experience_years,
+        employment_type,
+    )
+    for match in matches:
+        provider_id = str(match["display_provider_id"])
+        match["attribution"] = ATTRIBUTION.get(provider_id, (provider_id, ""))[
+            0
+        ]
+    return {"matches": matches}
 
 
 @app.get("/api/v1/jobs")

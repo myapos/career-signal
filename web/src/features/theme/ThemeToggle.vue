@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { useTheme } from '@/features/theme/utils/useTheme'
-
-const { theme, toggle } = useTheme()
+defineProps<{ theme: 'light' | 'dark' }>()
+defineEmits<{ toggle: [] }>()
 </script>
 
 <template>
@@ -10,7 +9,7 @@ const { theme, toggle } = useTheme()
       type="checkbox"
       role="switch"
       :checked="theme === 'dark'"
-      @change="toggle"
+      @change="$emit('toggle')"
     >
     <span class="theme-track" aria-hidden="true"></span>
     <span>Dark mode</span>
@@ -40,7 +39,7 @@ const { theme, toggle } = useTheme()
   position: relative;
   width: 2.5rem;
   height: 1.4rem;
-  border: 1px solid var(--header-muted);
+  border: 1px solid var(--accent);
   border-radius: 1rem;
 }
 .theme-track::after {
@@ -50,20 +49,20 @@ const { theme, toggle } = useTheme()
   width: 0.875rem;
   height: 0.875rem;
   border-radius: 50%;
-  background: var(--header-muted);
+  background: var(--accent);
   content: "";
 }
 .theme-toggle input:checked + .theme-track {
-  background: var(--header-muted);
+  background: var(--accent);
 }
 .theme-toggle input:checked + .theme-track::after {
   inset-inline-start: 1.35rem;
-  background: var(--header);
+  background: var(--surface);
 }
 .theme-toggle input:focus-visible + .theme-track {
   border-color: var(--focus);
   box-shadow: inset 0 0 0 1px var(--focus);
 }
 
-.theme-toggle span { color: var(--header-muted); }
+.theme-toggle span { color: var(--accent); }
 </style>

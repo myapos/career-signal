@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from psycopg import Connection
+from psycopg.types.json import Jsonb
 
 from careersignal.ingestion import IngestionResult
 from careersignal.providers import ProviderJob
@@ -73,9 +74,9 @@ class PostgresIngestionStore:
                      employment_type, seniority, salary_min, salary_max,
                      salary_currency, salary_period, eligibility_text,
                      normalization_version, description_skills,
-                     description_skill_version)
+                     description_skill_version, description_skill_priorities)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s, %s, %s, 'v2', %s, %s)
+                        %s, %s, %s, %s, %s, %s, %s, 'v2', %s, %s, %s)
                 """,
                 [
                     (
@@ -101,6 +102,9 @@ class PostgresIngestionStore:
                         else None,
                         DESCRIPTION_SKILL_VERSION
                         if job.description_skills is not None
+                        else None,
+                        Jsonb(job.description_skill_priorities)
+                        if job.description_skill_priorities is not None
                         else None,
                     )
                     for job in jobs

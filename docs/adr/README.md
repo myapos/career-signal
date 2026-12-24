@@ -15,6 +15,13 @@ ADRs capture consequential decisions and their trade-offs. Proposed records are 
 | [0007](0007-provider-reported-geographic-eligibility.md) | Accepted | Keep provider-reported applicant eligibility separate from location |
 | [0008](0008-comparable-published-pay.md) | Accepted | Compare published salary minimums within currency and pay period |
 | [0009](0009-description-skill-evidence.md) | Accepted | Extract skill evidence from approved API descriptions |
+| [0010](0010-candidate-work-preference-ranking.md) | Accepted | Use work setup as a candidate matching preference |
+| [0011](0011-description-skill-priorities.md) | Accepted | Track skills from explicit priority sections |
+| [0012](0012-candidate-target-seniority.md) | Accepted | Use target seniority to break candidate match ties |
+| [0013](0013-candidate-geographic-eligibility.md) | Accepted | Compare candidate location with listed eligibility |
+| [0014](0014-candidate-experience-and-employment-ranking.md) | Accepted | Use experience relevance and strict employment filtering |
+| [0015](0015-evidence-backed-career-guidance.md) | Accepted | Derive career path guidance from current job evidence |
+| [0016](0016-google-oidc-local-candidate-profiles.md) | Accepted | Use Google OIDC and local structured candidate profiles |
 
 ## Template
 

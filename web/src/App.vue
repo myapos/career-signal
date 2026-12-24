@@ -8,14 +8,23 @@ import MarketBreakdowns from '@/features/market/MarketBreakdowns.vue'
 import MarketAdvancedStats from '@/features/market/MarketAdvancedStats.vue'
 import MarketSummary from '@/features/market/MarketSummary.vue'
 import ProviderCoverage from '@/features/market/ProviderCoverage.vue'
+import { useTheme } from '@/features/theme/utils/useTheme'
 import ThemeToggle from '@/features/theme/ThemeToggle.vue'
+import SettingsMenu from '@/features/candidate/SettingsMenu.vue'
+import MyAccount from '@/features/candidate/MyAccount.vue'
+import CandidateProfile from '@/features/candidate/CandidateProfile.vue'
 import CompanyWatchlist from '@/features/watchlist/CompanyWatchlist.vue'
 
 const {
   summary, providers, marketError, loadMarket, refreshRevision,
-  refreshDashboard, isMarket, isWatchlist, title,
+  refreshDashboard, isMarket, isWatchlist, isCandidate, isAccount, title,
 } = useDashboard(window.location.pathname)
 document.title = title
+const { theme, toggle } = useTheme()
+
+function reloadAfterSignOut() {
+  window.location.reload()
+}
 </script>
 
 <template>
@@ -26,18 +35,19 @@ document.title = title
         <strong>CareerSignal</strong>
       </a>
       <nav class="page-nav" aria-label="Main navigation">
-        <a href="/" :aria-current="isMarket || isWatchlist ? undefined : 'page'">Jobs</a>
+        <a href="/" :aria-current="isMarket || isWatchlist || isCandidate || isAccount ? undefined : 'page'">Jobs</a>
         <a href="/market" :aria-current="isMarket ? 'page' : undefined">Market</a>
         <a href="/watchlist" :aria-current="isWatchlist ? 'page' : undefined">Watchlist</a>
+        <a href="/candidate" :aria-current="isCandidate ? 'page' : undefined">Candidate</a>
       </nav>
-      <ThemeToggle />
+      <SettingsMenu :current="isAccount" @signed-out="reloadAfterSignOut" />
     </div>
   </header>
 
   <main class="frame">
     <div class="page-heading">
-      <h1>{{ isWatchlist ? 'Company watchlist' : isMarket ? 'Market intelligence' : 'Job market' }}</h1>
-      <RefreshControls v-if="!isWatchlist" :providers="providers" @finished="refreshDashboard" />
+      <h1>{{ isAccount ? 'Settings' : isCandidate ? 'Candidate profile' : isWatchlist ? 'Company watchlist' : isMarket ? 'Market intelligence' : 'Job market' }}</h1>
+      <RefreshControls v-if="!isWatchlist && !isCandidate && !isAccount" :providers="providers" @finished="refreshDashboard" />
     </div>
     <MarketSummary v-if="summary && !isMarket" :summary="summary" />
     <RetryAlert
@@ -70,7 +80,15 @@ document.title = title
       </div>
       <ProviderCoverage :providers="providers" :summary="summary" :market-error="marketError" />
     </div>
-    <CompanyWatchlist v-else-if="isWatchlist" class="watchlist-page" />
+    <CompanyWatchlist v-else-if="isWatchlist" />
+    <div v-else-if="isAccount" class="settings-page">
+      <MyAccount />
+      <section id="appearance" class="panel appearance" aria-labelledby="appearance-heading">
+        <h2 id="appearance-heading">Appearance</h2>
+        <ThemeToggle :theme="theme" @toggle="toggle" />
+      </section>
+    </div>
+    <CandidateProfile v-else-if="isCandidate" @signed-out="reloadAfterSignOut" />
     <JobBrowser
       v-else
       :providers="providers"
@@ -82,6 +100,9 @@ document.title = title
 </template>
 
 <style scoped>
+.settings-page { display: grid; gap: 1rem; }
+.appearance { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+.appearance h2 { font-size: 1.15rem; margin: 0; }
 .frame {
   max-width: 76rem;
   margin-inline: auto;
@@ -149,15 +170,27 @@ main {
   background: var(--header-muted);
   font-weight: 650;
 }
-.watchlist-page { max-width: 62rem; }
 
 @media (max-width: 52rem) {
+  .page-nav {
+    order: 1;
+    flex-basis: 100%;
+  }
   .workspace {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 30rem) {
+  .page-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .page-heading h1 { overflow-wrap: anywhere; }
+  .page-heading h1:has(+ .refresh-controls) {
+    font-size: clamp(1.25rem, 6vw, 2rem);
+  }
   main {
     padding-block: 1.25rem 2.5rem;
   }

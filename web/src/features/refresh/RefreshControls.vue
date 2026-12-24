@@ -86,6 +86,19 @@ const providerStatuses: Record<string, string> = {
 }
 .refresh-message { color: var(--muted); font-size: .9rem; }
 .syncing :deep(button) { cursor: progress; color: var(--muted); }
+@media (max-width: 30rem) {
+  .refresh-controls {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+  }
+  .refresh-message {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    inline-size: 0;
+    min-inline-size: 100%;
+    text-align: end;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .syncing :deep(svg) { animation: refresh-spin 1.5s linear infinite; }
 }

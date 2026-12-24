@@ -44,7 +44,8 @@ def test_jobicy_paging_preserves_listing_link() -> None:
                             "url": link,
                             "jobDescription": (
                                 "<p>FastAPI, PyTorch &amp; Python, FastAPI</p>"
-                                "<p>SQL Alchemy</p>"
+                                "<h2>Required skills</h2>"
+                                "<ul><li>SQL Alchemy</li></ul>"
                                 "<script>Java</script>"
                             ),
                             "jobType": ["Full-Time"],
@@ -74,6 +75,10 @@ def test_jobicy_paging_preserves_listing_link() -> None:
             work_policy="remote",
             eligibility="Greece, Europe",
             description_skills=("FastAPI", "Python", "PyTorch", "SQLAlchemy"),
+            description_skill_priorities={
+                "required": {"SQLAlchemy": "required skills"},
+                "preferred": {},
+            },
             employment_type="full_time",
             seniority="senior",
             salary=PublishedSalary(
