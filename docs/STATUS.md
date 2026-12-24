@@ -22,7 +22,7 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 - **Latest completed phase:** Phase 5 — Candidate profile and matching
 - **Next phase:** Phase 6 — Agentic workflows and evaluation
 - **Last updated:** 2026-12-24
-- **Next gate:** Verify PDF preview in Phase 5 CI after installing Poppler and increasing the isolated worker's address-space cap to 512 MiB; then verify Phase 6 workflow recovery, model-free operation and approval controls.
+- **Next gate:** Diagnose the Phase 5 CI PDF preview failure; then verify Phase 6 workflow recovery, model-free operation and approval controls.
 
 ## Phase summary
 
@@ -338,7 +338,7 @@ Record progress and verification links under the relevant item as work lands.
 - [x] Display selected titles as removable chips inside the candidate role search and clear the query after selection. See [component tests](../web/src/features/candidate/CandidateProfile.spec.ts).
 - [x] Accept Enter during candidate role search for a single incoming match. See the [role picker regression](../web/src/features/candidate/CandidateProfile.spec.ts).
 - [x] Support Enter for a unique skill suggestion or exact match. See the [keyboard regression](../web/src/features/candidate/CandidateProfile.spec.ts).
-- [x] [PR #5](https://github.com/myapos/career-signal/pull/5) previously passed all five checks; subsequent candidate changes introduced a [database workflow failure](https://github.com/myapos/career-signal/actions/runs/51614579088) in PDF preview tests. The workflow installs Poppler, and the isolated worker now allows 512 MiB address space for Poppler while retaining file, CPU, output, and wall-clock limits. Local PDF preview tests pass; a new CI run must verify the fix.
+- [ ] [PR #5](https://github.com/myapos/career-signal/pull/5) PDF preview failed in CI because its Python build lacks `os.memfd_create`. The worker now uses an anonymous file in Linux shared memory, and the local CV suite passes, including extraction without `memfd_create`. The next CI run must verify the fix.
 - [x] User confirmed live Google sign-in in both regular and private browser windows. See the [local OAuth setup and verification guide](google-sign-in.md).
 - [x] Verify profile save, sign-out, reload after sign-in, and deletion with a disposable signed-in profile. The user confirmed these steps manually. Automated tests use fake identity claims. Google MFA is not enforced or verified by the application; any required second-factor guarantee needs an enforced Google policy or a separate MFA design.
 - [x] Implement the deterministic current-listing skill-investment slice: compare exact distinct-job baseline and proposed-skill matches across selected target roles, show up to three attributed examples, and keep the profile unchanged. See [ADR 0018](adr/0018-current-listing-skill-counterfactual.md), the [read model](../src/careersignal/read_models.py), [API contract](../src/careersignal/api.py), [candidate UI](../web/src/features/candidate/CandidateProfile.vue), and [API/UI regressions](../tests/test_api.py).

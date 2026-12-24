@@ -1,9 +1,9 @@
 """Private Linux subprocess entry point for untrusted CV text extraction."""
 
-import os
 import resource
 import subprocess
 import sys
+import tempfile
 from io import BytesIO
 from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
@@ -97,20 +97,15 @@ def odt_text(data: bytes) -> bytes:
     for paragraph in body.iter():
         if paragraph.tag not in (TEXT + "p", TEXT + "h"):
             continue
-        parts = []
         for node in paragraph.iter():
             if node.tag == TEXT + "s":
                 count = node.get(TEXT + "c", "1")
                 if not count.isdecimal() or len(count) > 6:
                     raise ValueError
-                parts.append(" " * min(int(count), MAX_TEXT + 1))
+                node.text = " " * min(int(count), MAX_TEXT + 1)
             elif node.tag in (TEXT + "tab", TEXT + "line-break"):
-                parts.append(" ")
-            elif node.text:
-                parts.append(node.text)
-            if node.tail:
-                parts.append(node.tail)
-        lines.append("".join(parts))
+                node.text = " "
+        lines.append("".join(paragraph.itertext()))
     return "\n".join(lines).encode()
 
 
@@ -122,9 +117,8 @@ def pdf_text(data: bytes) -> bytes:
         or b"/Encrypt" in data
     ):
         raise ValueError
-    # Use an anonymous memory file so the input cannot block the output pipe.
-
-    with os.fdopen(os.memfd_create("cv"), "w+b") as source:
+    # Keep CV bytes in Linux shared memory, with no persistent file on disk.
+    with tempfile.TemporaryFile(dir="/dev/shm") as source:
         source.write(data)
         source.seek(0)
         with subprocess.Popen(
@@ -147,8 +141,7 @@ def main() -> None:
     if len(sys.argv) != 2 or sys.argv[1] not in ("pdf", "docx", "odt"):
         raise ValueError
     for limit, value in (
-        # Poppler needs headroom for its mapped libraries and font data on
-        # hosted runners; the outer process still caps the file, CPU and time.
+        # Bound worker and child address space, including mapped libraries.
         (resource.RLIMIT_AS, 512 * 1024 * 1024),
         (resource.RLIMIT_CPU, 3),
         (resource.RLIMIT_CORE, 0),

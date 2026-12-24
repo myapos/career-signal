@@ -1,5 +1,6 @@
 """Private CV parsing uses synthetic input only."""
 
+import os
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
@@ -11,7 +12,7 @@ from careersignal.candidate_documents import (
     DocumentFormat,
 )
 from careersignal.cv_import import preview_cv, suggest_skills
-from careersignal.cv_worker import MAX_FILE
+from careersignal.cv_worker import MAX_FILE, pdf_text
 
 FIXTURES = Path(__file__).parents[1] / "src/careersignal/fixtures"
 ODF_OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
@@ -44,6 +45,13 @@ def test_preview_document(kind: DocumentFormat) -> None:
     }
     assert len(result.skills) == 4
     assert all(item.skill in item.excerpt for item in result.skills)
+
+
+def test_pdf_without_memfd_create(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Extract a large PDF without Python's optional memfd support."""
+    monkeypatch.delattr(os, "memfd_create", raising=False)
+    data = (FIXTURES / "alex-demo.pdf").read_bytes() + b" " * (1024 * 1024)
+    assert b"Python" in pdf_text(data)
 
 
 def test_experience_evidence() -> None:
