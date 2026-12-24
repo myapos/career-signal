@@ -2,7 +2,21 @@
 
 CareerSignal is a local-first, open-source career and job-market intelligence platform. Its long-term goal is to combine multi-source job discovery, explainable candidate matching, market analytics, and approval-gated career workflows in a production-quality reference implementation.
 
-**Under active development.** Milestone 1 is complete. Market intelligence is the next phase.
+**Under active development.** Market intelligence is complete; candidate profiles and matching are in progress.
+
+## Local CV import
+
+On the private Linux installation, [configure Google sign-in](docs/google-sign-in.md).
+Install Poppler for PDF support (`sudo apt install poppler-utils` on Ubuntu).
+DOCX and ODT use the Python standard library. Keep sign-in disabled in the public demo.
+
+1. Sign in and open **Candidate → Import skills from your CV**.
+2. Choose a PDF, DOCX, or ODT up to 2 MiB with selectable text. For a test, use the [fictional DOCX](src/careersignal/fixtures/alex-demo.docx).
+3. Review each excerpt, check the skills you use and choose **Add selected skills** or use **Add all skills** to include every suggestion. Existing entries stay in the draft.
+4. Choose **Save profile** to persist your reviewed changes. Reload to verify them.
+
+The local API processes the file in memory. Dismiss the preview to clear its excerpts.
+Scans need manual entry. The parser suggests catalog skills only and leaves other fields for you to complete.
 
 ## Local database
 
@@ -112,6 +126,15 @@ uv run --env-file .env --no-sync uvicorn careersignal.api:app --host 127.0.0.1 -
 Open [the interactive API docs](http://127.0.0.1:8000/docs). The read API exposes
 paged canonical jobs, job details with source evidence, provider status, and a
 market summary. It reads stored data without triggering provider syncs.
+
+### Google sign-in and local candidate profiles
+
+Follow the [Google OAuth 2.0 sign-in guide](docs/google-sign-in.md) to create a
+development project, register the web client, configure `.env`, and test profile
+persistence. The guide includes a check for missing settings that keeps secrets private.
+
+Google verifies your identity through OpenID Connect. CareerSignal saves your
+profile in PostgreSQL. You can try the fictional sample without configuring Google.
 
 ### Vue dashboard
 

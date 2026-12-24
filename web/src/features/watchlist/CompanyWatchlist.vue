@@ -21,6 +21,7 @@ const { sorted, storageError, list, heading, announcement, remove } = useCompany
         </a>
         <IconButton
           plain
+          class="delete-action"
           :icon="Trash2"
           :label="`Remove ${listingText(company)} from watchlist`"
           tooltip="Remove from watchlist"

@@ -129,7 +129,7 @@ Rules emit reason codes and feature values. Automatic merge thresholds are calib
 
 ## 8. Persistence and Supabase
 
-PostgreSQL is the persistence contract. Application code uses repository ports and ordinary SQL/migrations; it should not depend on Supabase-specific client behavior. Phase 1 uses local Supabase PostgreSQL and Studio. Supabase Auth and Storage are planned for later phases.
+PostgreSQL is the persistence contract. Application code uses repository ports and ordinary SQL/migrations; it should not depend on Supabase-specific client behavior. Phase 1 uses local Supabase PostgreSQL and Studio. Phase 5 uses Google OpenID Connect for identity while candidate profile records remain in local PostgreSQL. The API owns the OAuth flow and session; Google tokens and email are not retained. Supabase Auth and Storage remain deferred. See [ADR 0016](./adr/0016-google-oidc-local-candidate-profiles.md).
 
 `pgvector` is planned only if semantic retrieval demonstrates measurable benefit. Migrations should be tool-driven, reviewed SQL, forward reproducible, and reversible where data safety permits. Row-level security becomes relevant when an authenticated client accesses Supabase directly; the preferred initial design keeps database access behind the API.
 
@@ -158,7 +158,8 @@ Prompt injection defenses are architectural: untrusted content is data-delimited
 
 ## 11. Security and privacy
 
-- Bind the initial local installation to loopback. Require sign-in for CV uploads and candidate profiles. Run the public demo separately with job data.
+- Bind the initial local installation to loopback. Require sign-in for persisted candidate profiles and any future CV uploads. The fictional candidate preview remains transient. Run the public demo separately with job data.
+- Use an operator-configured Google email allowlist, server-side authorization, a signed HttpOnly SameSite=Lax session, and CSRF validation for state-changing requests. Store only the Google subject as the local identity key; keep structured profile data in local PostgreSQL. See [ADR 0016](./adr/0016-google-oidc-local-candidate-profiles.md).
 - Use least-privilege database roles and secret injection outside version control.
 - Validate and size-limit all external payloads and later document uploads.
 - Sanitize HTML before persistence/rendering and prevent server-side URL fetching by default.

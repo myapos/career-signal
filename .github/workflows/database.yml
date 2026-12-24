@@ -10,6 +10,10 @@ jobs:
       CAREERSIGNAL_DB_PASSWORD: disposable-ci-database
     steps:
       - uses: actions/checkout@v4
+      - name: Install PDF extraction dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Apply migrations and fixtures twice
         run: |
           docker compose run --rm migrate
@@ -29,6 +33,15 @@ jobs:
           version: "0.9.26"
           python-version: "3.12"
       - run: uv sync --locked --extra dev
+      - name: Diagnose isolated PDF worker with fictional fixture
+        run: |
+          worker="$GITHUB_WORKSPACE/src/careersignal/cv_worker.py"
+          fixture="$GITHUB_WORKSPACE/src/careersignal/fixtures/alex-demo.pdf"
+          python_bin="$(uv run --no-sync python -c 'import sys; print(sys.executable)')"
+          cd /
+          env -i LANG=C.UTF-8 "$python_bin" -I -B -c \
+            'import runpy, sys; path = sys.argv[1]; sys.argv = [path, "pdf"]; runpy.run_path(path)["main"]()' \
+            "$worker" < "$fixture" > /dev/null
       - run: |
           uv run --no-sync ruff check .
           uv run --no-sync ruff format --check .

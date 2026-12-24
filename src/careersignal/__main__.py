@@ -4,11 +4,18 @@ import argparse
 import json
 import os
 import sys
+from dataclasses import asdict
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import psycopg
 
+from careersignal.candidate_documents import (
+    SAMPLE_DOCUMENT_FORMATS,
+    CandidateDocumentError,
+    fictional_document_text,
+)
+from careersignal.candidate_profile import fictional_candidate_preview
 from careersignal.data_quality import quality_report
 from careersignal.dedup_evaluation import evaluate_deduplication
 from careersignal.dedup_repository import (
@@ -193,6 +200,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m careersignal")
     subcommands = parser.add_subparsers(dest="command", required=True)
     subcommands.add_parser("db-health")
+    preview = subcommands.add_parser(
+        "candidate-preview", help="Review skills from a fictional CV"
+    )
+    preview.add_argument("--format", choices=SAMPLE_DOCUMENT_FORMATS)
     ingest_parser = subcommands.add_parser("ingest-fictional")
     ingest_parser.add_argument("--run-id", type=UUID)
     live_parser = subcommands.add_parser("ingest")
@@ -230,6 +241,20 @@ def main() -> int:
     subcommands.add_parser("ingestion-runs")
     args = parser.parse_args()
 
+    if args.command == "candidate-preview":
+        document_format = args.format
+        try:
+            if document_format is None:
+                draft = fictional_candidate_preview()
+            else:
+                draft = fictional_candidate_preview(
+                    fictional_document_text(document_format),
+                    source=f"fictional-cv-v1.{document_format}",
+                )
+        except CandidateDocumentError as error:
+            preview.error(str(error))
+        print(json.dumps(asdict(draft), indent=2))
+        return 0
     if args.command == "dedup-evaluate":
         print(json.dumps(evaluate_deduplication()))
         return 0

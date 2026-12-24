@@ -59,9 +59,11 @@ const { tooltipOpen, dismissed, toggleTooltip, dismissTooltip, closeOnBlur } =
   padding: .45rem .65rem;
 }
 .icon-button.plain {
+  border: none;
   color: var(--accent);
   background: transparent;
 }
+.icon-button.delete-action { color: var(--error-icon); }
 .icon-button.job-link {
   justify-content: flex-start;
   align-items: baseline;
@@ -72,7 +74,7 @@ const { tooltipOpen, dismissed, toggleTooltip, dismissTooltip, closeOnBlur } =
 .icon-button.job-link :deep(svg) {
   align-self: center;
 }
-.icon-button:not(:disabled, .job-link):hover {
+.icon-button:not(:disabled, .job-link, .plain):hover {
   box-shadow: inset 0 0 0 1px currentColor;
 }
 .icon-button :deep(svg) {

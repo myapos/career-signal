@@ -25,7 +25,7 @@ from careersignal.providers import (
     ProviderPage,
     ProviderRateLimited,
 )
-from careersignal.skill_evidence import extract_description_skills
+from careersignal.skill_evidence import extract_description_evidence
 
 _ENDPOINT = "https://jobicy.com/api/jobs"
 
@@ -67,6 +67,7 @@ def _parse_job(value: object) -> ProviderJob:
     except ValueError:
         raise JobicyError("Invalid Jobicy listing link") from None
     eligibility = value.get("jobGeo")
+    evidence = extract_description_evidence(value.get("jobDescription"))
     return ProviderJob(
         str(identifier),
         title,
@@ -74,8 +75,11 @@ def _parse_job(value: object) -> ProviderJob:
         link,
         eligibility=eligibility if isinstance(eligibility, str) else None,
         work_policy="remote",
-        description_skills=extract_description_skills(
-            value.get("jobDescription")
+        description_skills=evidence.skills if evidence else None,
+        description_skill_priorities=(
+            {"required": evidence.required, "preferred": evidence.preferred}
+            if evidence and (evidence.required or evidence.preferred)
+            else None
         ),
         employment_type=normalize_employment_type(value.get("jobType")),
         seniority=normalize_seniority(value.get("jobLevel")),

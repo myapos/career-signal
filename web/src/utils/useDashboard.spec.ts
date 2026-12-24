@@ -19,6 +19,18 @@ describe('dashboard view state', () => {
     return { dashboard, unmount: () => app.unmount() }
   }
 
+  it('should open My Account without requesting market data', () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue(undefined)
+    const { dashboard, unmount } = mountDashboard('/account/')
+    try {
+      expect(dashboard.title).toBe('CareerSignal · My Account')
+      expect(dashboard.isAccount).toBe(true)
+      expect(get).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+    }
+  })
+
   it('should skip market requests on the watchlist', () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue(undefined)
     const { dashboard, unmount } = mountDashboard('/watchlist/')
