@@ -567,6 +567,10 @@ def fictional_candidate_career_roles(
 ) -> list[CandidateCareerRole]:
     """List or search current healthy roles with usable skill descriptions."""
     query = q.strip()
+    if "\x00" in query:
+        raise HTTPException(
+            422, "Role search must not contain null characters."
+        )
     if query and len(query) < 2:
         raise HTTPException(
             422, "Search for at least two role-title characters"
