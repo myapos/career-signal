@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import CvImport from '@/features/candidate/CvImport.vue'
-import { Info, LogOut, Save } from '@lucide/vue'
+import { Check, GitCompareArrows, MapPlus, Info, LogOut, Save, Search, Trash2, X } from '@lucide/vue'
 import ChipSelect from '@/shared/ChipSelect.vue'
-import { onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useCandidateProfile } from '@/features/candidate/utils/useCandidateProfile'
 import { useCandidateMatches } from '@/features/candidate/utils/useCandidateMatches'
 import { useCandidateGuidance } from '@/features/candidate/utils/useCandidateGuidance'
+import { useCandidateSkillInvestment } from '@/features/candidate/utils/useCandidateSkillInvestment'
 import { useCandidateAccount } from '@/features/candidate/utils/useCandidateAccount'
 import IconButton from '@/shared/IconButton.vue'
 import LoadingRows from '@/shared/LoadingRows.vue'
 import RetryAlert from '@/shared/RetryAlert.vue'
+import PaginatedList from '@/shared/PaginatedList.vue'
+import CareerActionPlan from '@/features/candidate/CareerActionPlan.vue'
 import { date, listingText, safeLink } from '@/shared/utils/display'
 
 const {
@@ -29,6 +32,14 @@ const {
   profileFailed, saving, saveFailed, saved,
   canWrite, load: loadAccount, save, signingOut, signOutFailed, logout, completed,
 } = account
+const {
+  roleOptions: matchRoleOptions, loadingRoles: loadingMatchRoles,
+  selectedRoles: matchRoles, roleSearch: matchRoleSearch,
+  roleSearchPending: matchRoleSearchPending, roleSearchFailed: matchRoleSearchFailed,
+  searchRoles: searchMatchRoles, addRole: addMatchRole, removeRole: removeMatchRole,
+  openRoleSearch: openMatchRoleSearch, closeRoleSearch: closeMatchRoleSearch,
+} = useCandidateGuidance(selectedSkills)
+const targetMatchRole = computed(() => matchRoles.value[0]?.value ?? '')
 const { matches, matchesFailed, loadingMatches, findMatches } = useCandidateMatches(
   selectedSkills,
   workPreferences,
@@ -36,6 +47,8 @@ const { matches, matchesFailed, loadingMatches, findMatches } = useCandidateMatc
   location,
   experienceYears,
   employmentPreference,
+  undefined,
+  targetMatchRole,
 )
 const {
   roleOptions, loadingRoles, selectedRoles, roleSearch,
@@ -44,6 +57,28 @@ const {
   searchRoles, addRole, removeRole, openRoleSearch, closeRoleSearch,
   comparePaths,
 } = useCandidateGuidance(selectedSkills)
+const investmentRoleLabels = computed(() =>
+  selectedRoles.value.map((role) => role.label),
+)
+const comparisonPanel = ref<HTMLElement | null>(null)
+const roadmapTarget = ref<HTMLElement | null>(null)
+const careerGuidanceTitle = ref<HTMLElement | null>(null)
+const {
+  selectedInvestmentSkills,
+  loadingInvestment,
+  investmentResult,
+  investmentFailed,
+  toggleInvestmentSkill,
+  compareInvestment,
+} = useCandidateSkillInvestment(
+  selectedSkills,
+  selectedRoles,
+  workPreferences,
+  seniority,
+  location,
+  experienceYears,
+  employmentPreference,
+)
 
 const emit = defineEmits<{ signedOut: [] }>()
 watch(completed, (result) => {
@@ -217,21 +252,52 @@ onMounted(() => {
         </label>
       </fieldset>
       <section aria-labelledby="job-matches">
-        <h2 id="job-matches">Job matches</h2>
-        <p>Jobs are ranked by skill overlap, then work setup, target seniority, and experience relevance. Employment type filters results when selected; listings without a matching type are excluded.</p>
-        <button type="button" :disabled="!selectedSkills.length || loadingMatches" @click="findMatches">
-          Find matches
-        </button>
+        <div class="matches-heading comparison-action">
+          <h2 id="job-matches">Job matches</h2>
+          <IconButton
+            :icon="Search"
+            label="Find matches"
+            plain
+            :disabled="!selectedSkills.length || loadingMatches"
+            @click="findMatches"
+          />
+        </div>
+        <p>Jobs in your target role appear first, followed by other jobs with matching skills. Within each group, skill overlap and your preferences determine the order. Location and employment type filter results when selected.</p>
+        <ChipSelect
+          v-model="matchRoleSearch"
+          title="Target role (optional)"
+          placeholder="Search roles"
+          clear-label="Clear target role search"
+          :selected="matchRoles"
+          :options="matchRoleOptions"
+          :loading="loadingMatchRoles || matchRoleSearchPending"
+          :limit="1"
+          help="Remove the selected role to see matches across all roles."
+          @open="openMatchRoleSearch"
+          @close="closeMatchRoleSearch"
+          @select="addMatchRole"
+          @remove="removeMatchRole($event.value)"
+        >
+          <template #status>
+            <p v-if="matchRoleSearch.trim().length === 1">Type at least two characters to search.</p>
+            <LoadingRows v-else-if="loadingMatchRoles || matchRoleSearchPending" label="Searching roles…" />
+            <RetryAlert v-else-if="matchRoleSearchFailed" severity="error" retry-label="Retry role search" @retry="searchMatchRoles">Roles could not be searched.</RetryAlert>
+            <p v-else role="status">No roles match this search.</p>
+          </template>
+        </ChipSelect>
         <LoadingRows v-if="loadingMatches" label="Finding matches…" />
         <RetryAlert v-if="matchesFailed" severity="error" retry-label="Retry matching" @retry="findMatches">
           Job matches could not be loaded.
         </RetryAlert>
         <p v-if="matches" role="status">
-          {{ matches.length ? `Showing ${matches.length} matching jobs.` : location.trim() || employmentPreference ? 'No jobs match your selected skills and filters. Clear one or more filters to see more results.' : 'No current jobs mention your selected skills.' }}
+          {{ matches.length ? `Showing ${matches.length} matching ${matches.length === 1 ? 'job' : 'jobs'} (up to 20). Search only the loaded matches.` : location.trim() || employmentPreference ? 'No jobs match your selected skills and filters. Clear one or more filters to see more results.' : 'No current jobs mention your selected skills.' }}
         </p>
-        <ol v-if="matches?.length" class="matches">
-          <li v-for="match in matches" :key="match.id">
+        <PaginatedList v-if="matches?.length" :items="matches" label="Job matches" :search-by="match => [match.title, match.company, ...match.matched_skills, ...match.unselected_skills].join(' ')" v-slot="{ items, start }">
+        <ol class="matches" :start="start + 1">
+          <li v-for="match in items" :key="match.id">
             <h3>{{ match.title }}{{ match.company ? ` · ${match.company}` : '' }}</h3>
+            <p v-if="match.target_role_match === true">Matches your target role.</p>
+            <p v-else-if="match.target_role_match === false">Another role with matching skills.</p>
             <p>
               {{ match.matched_skills.length }} of
               {{ match.matched_skills.length + match.unselected_skills.length }}
@@ -279,9 +345,10 @@ onMounted(() => {
             <p v-if="match.unselected_skills.length">Other mentions: {{ match.unselected_skills.join(', ') }}</p>
           </li>
         </ol>
+        </PaginatedList>
       </section>
       <section class="career-guidance" aria-labelledby="career-guidance-title">
-        <h2 id="career-guidance-title">Compare target career paths</h2>
+        <h2 id="career-guidance-title" ref="careerGuidanceTitle" tabindex="-1">Compare target career paths</h2>
         <p>
           Compare up to three role groups using current healthy listings with
           description evidence. Counts are distinct canonical jobs; description
@@ -303,9 +370,10 @@ onMounted(() => {
             <li><strong>Examples</strong> link to postings where an individual skill was found. They don't mean one posting contains all your selected skills.</li>
           </ul>
           <p>
-            Frequent mentions can help you decide what may be worth exploring for your goals; they aren't a personalized learning plan or a requirement to learn every skill. This comparison summarizes role groups rather than listing jobs matched to your profile. Job matches above are separate and use your selected profile skills and candidate filters, not your target roles.
+            Frequent mentions can help you decide what may be worth exploring for your goals; they aren't a personalized learning plan or a requirement to learn every skill. This comparison summarizes role groups rather than listing jobs matched to your profile. Select one or more gap skills across roles to see their combined effect on exact current-job match counts. Changing roles, profile skills, or match filters clears the proposed skills. The simulator applies strict location and employment filters, does not save the skills, and is not a forecast.
           </p>
         </details>
+        <div class="role-comparison-controls" :class="{ 'has-clear-action': selectedRoles.length >= 3 }">
         <ChipSelect
           v-model="roleSearch"
           class="role-search-select"
@@ -313,8 +381,6 @@ onMounted(() => {
           placeholder="e.g. Data Engineer"
           clear-label="Clear target role title search"
           :help="`Select up to three target role titles. ${selectedRoles.length} of 3 selected.`"
-          clear-all-label="Clear all target role titles"
-          @clear-all="selectedRoles = []"
           :selected="selectedRoles"
           :options="roleOptions"
           :loading="loadingRoles || roleSearchPending"
@@ -341,14 +407,27 @@ onMounted(() => {
             {{ item.label }} · {{ item.covered_jobs }} of {{ item.jobs }} jobs with descriptions
           </template>
         </ChipSelect>
+        <div class="comparison-action role-comparison-action">
+          <IconButton
+            :icon="GitCompareArrows"
+            label="Compare paths"
+            align="end"
+            plain
+            :disabled="!selectedSkills.length || !selectedRoles.length || loadingGuidance"
+            @click="comparePaths"
+          />
+          <IconButton
+            v-if="selectedRoles.length >= 3"
+            class="delete-action"
+            :icon="Trash2"
+            label="Clear all target role titles"
+            align="end"
+            plain
+            @click="selectedRoles = []; careerGuidanceTitle?.focus({ preventScroll: true })"
+          />
+        </div>
+        </div>
         <p v-if="!selectedSkills.length">Select at least one reviewed skill to compare role evidence.</p>
-        <button
-          type="button"
-          :disabled="!selectedSkills.length || !selectedRoles.length || loadingGuidance"
-          @click="comparePaths"
-        >
-          Compare paths
-        </button>
         <LoadingRows v-if="loadingGuidance" label="Comparing role evidence…" />
         <RetryAlert
           v-if="guidanceFailed"
@@ -358,7 +437,11 @@ onMounted(() => {
         >
           Career evidence could not be loaded.
         </RetryAlert>
-        <template v-if="comparisons">
+        <div
+          v-if="comparisons || loadingInvestment || investmentFailed || investmentResult"
+          class="career-comparison-layout"
+        >
+        <div v-if="comparisons" class="career-comparison-paths">
           <p role="status">
             Required and preferred counts use only explicitly labeled listing
             sections. Unselected skills are ordered by explicit required
@@ -375,6 +458,7 @@ onMounted(() => {
                 Observed {{ date(path.oldest_observation) }} to
                 {{ date(path.latest_observation) }}.
               </p>
+              <CareerActionPlan :path="path" :roadmap-target="roadmapTarget" v-slot="{ selectedSkills: roadmapSkills, toggleSkill: toggleRoadmapSkill }">
               <h4>Skills to explore for this role</h4>
               <p v-if="!path.gaps.length">No additional tracked skills were found in the covered listings.</p>
               <p v-else>
@@ -382,9 +466,25 @@ onMounted(() => {
                 Their frequency may help you decide what to explore; it doesn't mean
                 you need every skill.
               </p>
-              <ul v-if="path.gaps.length">
-                <li v-for="skill in path.gaps" :key="skill.label">
+              <PaginatedList v-if="path.gaps.length" :items="path.gaps" :label="`Skills to explore for ${path.label}`" :search-by="skill => skill.label" v-slot="{ items }">
+              <ul>
+                <li v-for="skill in items" :key="skill.label">
                   <strong>{{ skill.label }}</strong>
+                  <IconButton
+                    :icon="selectedInvestmentSkills.includes(skill.label) ? Check : GitCompareArrows"
+                    :label="`Select ${skill.label} for comparison`"
+                    :tooltip="selectedInvestmentSkills.includes(skill.label) ? `Remove ${skill.label} from comparison` : `Add ${skill.label} to comparison`"
+                    :aria-pressed="selectedInvestmentSkills.includes(skill.label)"
+                    plain
+                    @click="toggleInvestmentSkill(skill.label)"
+                  />
+                  <IconButton
+                    :icon="roadmapSkills.includes(skill.label) ? Check : MapPlus"
+                    :label="roadmapSkills.includes(skill.label) ? `Remove ${skill.label} from roadmap` : `Add ${skill.label} to roadmap`"
+                    :aria-pressed="roadmapSkills.includes(skill.label)"
+                    plain
+                    @click="toggleRoadmapSkill(skill.label)"
+                  />
                   · mentioned in {{ skill.jobs }} of {{ path.covered_jobs }} covered jobs
                   <span v-if="skill.required_jobs">
                     · explicitly required in {{ skill.required_jobs }}
@@ -409,9 +509,78 @@ onMounted(() => {
                   </details>
                 </li>
               </ul>
+              </PaginatedList>
+              </CareerActionPlan>
             </li>
           </ol>
+        </div>
+        <aside ref="comparisonPanel" class="career-comparison-result" aria-label="Skill investment comparison and transition roadmaps" tabindex="0">
+        <h3>Current-listing comparison</h3>
+        <template v-if="selectedInvestmentSkills.length">
+          <p><strong>Proposed skills:</strong></p>
+          <ul class="investment-skills" aria-label="Proposed skills">
+            <li v-for="skill in selectedInvestmentSkills" :key="skill" class="investment-skill">
+              {{ skill }}
+              <IconButton
+                :icon="X"
+                :label="`Remove ${skill} from comparison`"
+                plain
+                @click="toggleInvestmentSkill(skill); comparisonPanel?.focus()"
+              />
+            </li>
+          </ul>
         </template>
+        <p v-if="comparisons && !loadingInvestment && !investmentFailed && !investmentResult">
+          <template v-if="comparisons.some(path => path.gaps.length)">
+            Select the compare icons beside one or more skills to see their combined effect.
+          </template>
+          <template v-else>No additional skills are available to compare.</template>
+        </p>
+        <LoadingRows
+          v-if="loadingInvestment"
+          label="Comparing current job listings…"
+        />
+        <RetryAlert
+          v-if="investmentFailed"
+          severity="error"
+          retry-label="Retry skill comparison"
+          @retry="compareInvestment"
+        >
+          The current-listing comparison could not be loaded.
+        </RetryAlert>
+        <section
+          v-if="investmentResult"
+          class="skill-investment-result"
+          aria-live="polite"
+        >
+          <p><strong>Target roles:</strong> {{ investmentRoleLabels.join(', ') }}</p>
+          <p>
+            Across the selected target roles, {{ investmentResult.baseline_matches }}
+            current jobs match your profile skills. Adding the proposed skills together would match
+            {{ investmentResult.after_matches }} jobs, including
+            {{ investmentResult.newly_matching }} newly matching
+            {{ investmentResult.newly_matching === 1 ? 'job' : 'jobs' }}.
+            A job matches if it mentions any profile or proposed skill; counts are distinct canonical jobs.
+          </p>
+          <p>This describes current listings, not a hiring prediction or learning forecast.</p>
+          <ul v-if="investmentResult.examples.length">
+            <li v-for="example in investmentResult.examples" :key="example.source_url">
+              <a
+                v-if="safeLink(example.source_url)"
+                :href="safeLink(example.source_url)"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {{ example.title }}{{ example.company ? ` · ${example.company}` : '' }}
+                · {{ example.attribution }}
+              </a>
+            </li>
+          </ul>
+          <p v-else>No newly matching current listings were found.</p>
+        </section>
+        <div ref="roadmapTarget" class="career-roadmaps" />
+        </aside>
+        </div>
       </section>
     </template>
   </section>
@@ -448,9 +617,42 @@ onMounted(() => {
 .evidence > li { margin-block: .75rem; }
 .career-guidance-help { margin-block: .75rem; }
 .career-guidance-help ol { margin-block: .5rem; }
-.role-search-select { max-width: 32rem; }
+.role-comparison-controls { display: grid; grid-template-columns: minmax(0, 1fr) 44px; width: 100%; max-width: calc(32rem + 44px + .5rem); column-gap: .5rem; }
+.role-comparison-controls.has-clear-action { grid-template-columns: minmax(0, 1fr) 92px; max-width: calc(32rem + 92px + .5rem); }
+.role-search-select { display: contents; }
+.role-search-select :deep(.select-heading) { grid-column: 1; min-width: 0; }
+.role-search-select :deep(.chip-control) { grid-column: 1; grid-row: 2; min-width: 0; }
+.role-search-select :deep(small) { grid-column: 1; }
+.role-comparison-action { grid-column: 2; grid-row: 2; align-self: center; display: flex; align-items: center; gap: .25rem; }
 
-.career-guidance > button { margin-block: 1rem; }
+.matches-heading { display: flex; align-items: center; gap: .25rem; margin-block-end: .65rem; }
+.matches-heading h2 { margin: 0; }
+.comparison-action :deep(.icon-button:disabled) { color: var(--muted); opacity: .6; }
+.career-comparison-layout { display: grid; gap: 1.5rem; align-items: start; }
+.career-comparison-paths, .career-comparison-result { min-width: 0; }
+.career-comparison-result {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+}
+.investment-skills { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; padding: 0; }
+.investment-skill { display: inline-flex; align-items: center; padding-inline-start: .55rem; background: var(--disabled); border: 1px solid currentColor; border-radius: 999px; }
+.investment-skill :deep(.icon-button) { min-inline-size: 2rem; min-block-size: 2rem; padding: .2rem; }
+.comparison-action :deep(.icon-button:not(:disabled):hover),
+.career-paths :deep(.icon-button:not(:disabled):hover) { box-shadow: none; opacity: .8; }
+@media (min-width: 52rem) {
+  .career-comparison-layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .career-comparison-result { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
+}
+@media (max-width: 30rem) {
+  .role-search-select :deep(.chip-control) { grid-column: 1 / -1; }
+  .role-search-select :deep(small) { grid-column: 1 / -1; }
+  .role-comparison-action { grid-row: 1; }
+  .career-paths :deep(.icon-control:has(.icon-button[aria-pressed]) .tooltip) {
+    inset-inline: auto 0;
+    max-inline-size: 45vw;
+  }
+}
 .career-paths > li { margin-block: 1rem; }
 .career-paths details { margin-block-start: .35rem; }
 .profile-fields {

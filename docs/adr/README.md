@@ -23,6 +23,8 @@ ADRs capture consequential decisions and their trade-offs. Proposed records are 
 | [0015](0015-evidence-backed-career-guidance.md) | Accepted | Derive career path guidance from current job evidence |
 | [0016](0016-google-oidc-local-candidate-profiles.md) | Accepted | Use Google OIDC and local structured candidate profiles |
 | [0017](0017-local-cv-import.md) | Accepted | Review skills from locally parsed CVs before saving |
+| [0018](0018-current-listing-skill-counterfactual.md) | Accepted | Compare proposed skills against current target-role listings |
+| [0019](0019-experimental-skill-scenarios.md) | Accepted for offline experimentation | Backtest gated skill scenarios without publishing forecasts |
 
 ## Template
 

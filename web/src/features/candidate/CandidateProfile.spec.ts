@@ -10,16 +10,30 @@ describe('CandidateProfile career guidance', () => {
   })
 
   it('should compare a target role and render linked skill evidence', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchMock = vi.fn(async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      void init
       const path = String(input)
       let body: unknown
       if (path.endsWith('/auth/session')) {
         body = { enabled: false, authenticated: false, csrf_token: null }
       } else if (path.endsWith('/candidate/profile/skills')) {
         body = ['Python', 'SQL']
+      } else if (path.endsWith('/candidate/fictional/matches')) {
+        body = { matches: [{
+          id: 'job-1',
+          title: 'Python Engineer',
+          company: 'Fictional Company',
+          display_source_url: 'https://example.invalid/python',
+          attribution: 'Example',
+          matched_skills: ['Python'],
+          unselected_skills: [],
+        }] }
       } else if (path.endsWith('/career-guidance')) {
         body = {
-            roles: [{
+          roles: [{
               value: 'family:data-engineer',
               label: 'Data Engineer',
               jobs: 10,
@@ -40,10 +54,68 @@ describe('CandidateProfile career guidance', () => {
                   attribution: 'Jobicy',
                 }],
               }],
+            }, {
+              value: 'family:platform-engineer',
+              label: 'Platform Engineer',
+              jobs: 7,
+              covered_jobs: 6,
+              oldest_observation: '2026-02-01T00:00:00Z',
+              latest_observation: '2026-12-02T00:00:00Z',
+              skills: [{
+                label: 'SQL',
+                jobs: 2,
+                required_jobs: 0,
+                preferred_jobs: 0,
+                selected: false,
+                examples: [],
+              }, {
+                label: 'Docker',
+                jobs: 3,
+                required_jobs: 0,
+                preferred_jobs: 0,
+                selected: false,
+                examples: [],
+              }],
             }],
           }
+      } else if (path.endsWith('/skill-investment')) {
+        body = {
+          proposed_skill: null,
+          proposed_skills: JSON.parse(String(init?.body)).proposed_skills,
+          roles: ['family:data-engineer', 'family:platform-engineer'],
+          basis: 'current_listings',
+          baseline_matches: 2,
+          after_matches: 5,
+          newly_matching: 3,
+          examples: [{
+            title: 'New SQL role',
+            company: 'Example Co',
+            source_url: 'https://example.invalid/new-sql',
+            provider_id: 'jobicy',
+            observed_at: '2026-12-01T00:00:00Z',
+            attribution: 'Jobicy',
+          }],
+        }
       } else if (path.includes('/career-roles?')) {
-        body = [{
+        body = path.endsWith('q=Frontend')
+          ? [{
+              value: 'family:frontend-engineer',
+              label: 'Frontend Engineer',
+              jobs: 5,
+              covered_jobs: 4,
+              oldest_observation: '2026-03-01T00:00:00Z',
+              latest_observation: '2026-12-03T00:00:00Z',
+            }]
+          : path.endsWith('q=Platform')
+          ? [{
+              value: 'family:platform-engineer',
+              label: 'Platform Engineer',
+              jobs: 7,
+              covered_jobs: 6,
+              oldest_observation: '2026-02-01T00:00:00Z',
+              latest_observation: '2026-12-02T00:00:00Z',
+            }]
+          : [{
               value: 'family:data-engineer',
               label: 'Data Engineer',
               jobs: 10,
@@ -74,7 +146,26 @@ describe('CandidateProfile career guidance', () => {
         expect(host.querySelector('input[type=file]')).toBeNull()
         expect(host.querySelector('.evidence input[value="Python"]')).toBeTruthy()
       })
+      const findMatches = host.querySelector<HTMLButtonElement>('button[aria-label="Find matches"]')!
+      const comparePaths = host.querySelector<HTMLButtonElement>('button[aria-label="Compare paths"]')!
+      expect(findMatches.closest('.matches-heading')?.querySelector('#job-matches')).toBeTruthy()
+      expect(comparePaths.closest('.role-comparison-controls')?.querySelector('input[role="combobox"]'))
+        .toBeTruthy()
+      expect(findMatches.disabled).toBe(true)
+      expect(comparePaths.disabled).toBe(true)
+      for (const action of [findMatches, comparePaths]) {
+        expect(action.querySelector('svg[aria-hidden="true"]')).toBeTruthy()
+        expect(action.classList.contains('plain')).toBe(true)
+        expect(action.closest('.icon-control')?.querySelector('.tooltip')?.textContent)
+          .toBe(action.getAttribute('aria-label'))
+      }
       host.querySelector<HTMLInputElement>('.evidence input[value="Python"]')!.click()
+      await nextTick()
+      expect(findMatches.disabled).toBe(false)
+      expect(comparePaths.disabled).toBe(true)
+      findMatches.click()
+      await vi.waitFor(() => expect(host.textContent).toContain('Showing 1 matching job'))
+      expect(host.textContent).toContain('Search only the loaded matches')
       const search = host.querySelector<HTMLInputElement>(
         '.career-guidance input[role="combobox"]',
       )!
@@ -123,18 +214,74 @@ describe('CandidateProfile career guidance', () => {
         )
           .toBeTruthy()
       })
-      Array.from(host.querySelectorAll('button'))
-        .find((button) => button.textContent?.trim() === 'Compare paths')!
-        .click()
+      search.value = 'Platform'
+      search.dispatchEvent(new Event('input', { bubbles: true }))
       await vi.waitFor(() => {
-        expect(host.querySelector('.career-paths')).toBeTruthy()
+        expect(host.querySelector('[role="option"]')?.textContent)
+          .toContain('Platform Engineer')
       })
+      host.querySelector<HTMLElement>('[role="option"]')!.click()
+      await vi.waitFor(() => {
+        expect(search.parentElement!.querySelector('.selected-tags')?.textContent)
+          .toContain('Data Engineer')
+        expect(search.parentElement!.querySelector('.selected-tags')?.textContent)
+          .toContain('Platform Engineer')
+      })
+      expect(comparePaths.disabled).toBe(false)
+      comparePaths.click()
+      await vi.waitFor(() => {
+        expect(host.querySelectorAll('.career-paths h3')).toHaveLength(2)
+      })
+      const skillSearches = host.querySelectorAll<HTMLInputElement>(
+        '.career-paths input[type="search"]',
+      )
+      expect(skillSearches).toHaveLength(2)
+      skillSearches[0]!.value = 'missing'
+      skillSearches[0]!.dispatchEvent(new Event('input', { bubbles: true }))
+      await nextTick()
+      expect(host.querySelectorAll('.career-paths [role="status"]')[0]?.textContent)
+        .toContain('No results match')
+      expect(host.querySelectorAll('.career-paths > li')[1]?.textContent)
+        .toContain('Platform Engineer')
+      skillSearches[0]!.value = 'sql'
+      skillSearches[0]!.dispatchEvent(new Event('input', { bubbles: true }))
+      await nextTick()
+      expect(host.querySelector('.career-paths a')?.getAttribute('href'))
+        .toBe('https://example.invalid/job')
+      const layout = host.querySelector('.career-comparison-layout')!
+      const paths = layout.querySelector('.career-comparison-paths')!
+      const resultPanel = layout.querySelector('.career-comparison-result')!
+      expect(paths.parentElement).toBe(resultPanel.parentElement)
+      expect(paths.querySelectorAll('.career-paths h3')).toHaveLength(2)
+      expect(resultPanel.textContent).toContain('Select the compare icons beside one or more skills')
 
       expect(host.querySelector('.career-paths')?.textContent).toContain('SQL')
       expect(host.querySelector('.career-paths h3')?.textContent)
         .toBe('Data Engineer')
       expect(host.querySelector('.career-paths a')?.getAttribute('href'))
         .toBe('https://example.invalid/job')
+      const sqlButtons = host.querySelectorAll<HTMLButtonElement>(
+        'button[aria-label="Select SQL for comparison"]',
+      )
+      expect(sqlButtons).toHaveLength(2)
+      sqlButtons[0]!.click()
+      await nextTick()
+      expect(Array.from(sqlButtons, button => button.getAttribute('aria-pressed')))
+        .toEqual(['true', 'true'])
+      expect(sqlButtons[0]?.querySelector('svg.lucide-check')).toBeTruthy()
+      host.querySelector<HTMLButtonElement>('button[aria-label="Select Docker for comparison"]')!.click()
+      await vi.waitFor(() => {
+        expect(resultPanel.querySelector('.skill-investment-result')?.textContent)
+          .toContain('3 newly matching jobs')
+        expect(resultPanel.querySelector('.skill-investment-result')?.textContent)
+          .toContain('Target roles: Data Engineer')
+      })
+      expect(resultPanel.querySelector('[aria-label="Proposed skills"]')?.textContent)
+        .toContain('SQL')
+      expect(resultPanel.querySelector('[aria-label="Proposed skills"]')?.textContent)
+        .toContain('Docker')
+      expect(host.querySelector('.skill-investment-result a')?.getAttribute('href'))
+        .toBe('https://example.invalid/new-sql')
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/v1/candidate/fictional/career-roles?q=Data',
         undefined,
@@ -145,10 +292,52 @@ describe('CandidateProfile career guidance', () => {
           method: 'POST',
           body: JSON.stringify({
             skills: ['Python'],
-            roles: ['family:data-engineer'],
+            roles: ['family:data-engineer', 'family:platform-engineer'],
           }),
         }),
       )
+      const investmentBody = fetchMock.mock.calls.filter(([input]) =>
+        String(input).endsWith('/skill-investment'),
+      ).at(-1)?.[1]?.body
+      expect(JSON.parse(String(investmentBody))).toEqual({
+        skills: ['Python'],
+        roles: ['family:data-engineer', 'family:platform-engineer'],
+        work_policy: null,
+        target_seniority: null,
+        eligibility: null,
+        experience_years: null,
+        employment_type: null,
+        proposed_skills: ['SQL', 'Docker'],
+      })
+      resultPanel.querySelector<HTMLButtonElement>('button[aria-label="Remove SQL from comparison"]')!.click()
+      await nextTick()
+      expect(document.activeElement).toBe(resultPanel)
+      expect(Array.from(sqlButtons, button => button.getAttribute('aria-pressed')))
+        .toEqual(['false', 'false'])
+      expect(resultPanel.querySelector('[aria-label="Proposed skills"]')?.textContent)
+        .not.toContain('SQL')
+      expect(host.querySelector('button[aria-label="Clear all target role titles"]')).toBeNull()
+      search.value = 'Frontend'
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+      await vi.waitFor(() => {
+        expect(host.querySelector('[role="option"]')?.textContent)
+          .toContain('Frontend Engineer')
+      })
+      host.querySelector<HTMLElement>('[role="option"]')!.click()
+      await nextTick()
+      const clearRoles = host.querySelector<HTMLButtonElement>(
+        'button[aria-label="Clear all target role titles"]',
+      )!
+      expect(clearRoles.closest('.role-comparison-action'))
+        .toBe(comparePaths.closest('.role-comparison-action'))
+      expect(clearRoles.closest('.icon-control')?.querySelector('.tooltip')?.textContent)
+        .toBe('Clear all target role titles')
+      clearRoles.click()
+      await nextTick()
+      expect(search.parentElement!.querySelector('.selected-tags')).toBeNull()
+      expect(document.activeElement).toBe(host.querySelector('#career-guidance-title'))
+      expect(comparePaths.disabled).toBe(true)
+      expect(host.querySelector('.skill-investment-result')).toBeNull()
     } finally {
       app.unmount()
       host.remove()

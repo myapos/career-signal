@@ -4,6 +4,7 @@ import os
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
+from typing import cast
 from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
@@ -11,7 +12,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from careersignal import api
+from careersignal import api, read_models
 from careersignal.api import app, read_database
 from careersignal.candidate_profile_repository import (
     account_exists,
@@ -70,6 +71,264 @@ def _configure_google_auth(monkeypatch: pytest.MonkeyPatch) -> None:
         "CAREERSIGNAL_SESSION_SECRET",
         "test-session-secret-long-enough-123",
     )
+
+
+@pytest.mark.parametrize(
+    ("path", "payload"),
+    [
+        ("/matches", {"skills": ["Python"], "target_role": "title:a\x00b"}),
+        ("/matches", {"skills": ["Python"], "eligibility": "A\x00B"}),
+        (
+            "/skill-investment",
+            {
+                "skills": ["Python"],
+                "proposed_skill": "SQL",
+                "roles": ["title:a\x00b"],
+            },
+        ),
+    ],
+)
+def test_candidate_filters_reject_null_characters(
+    monkeypatch: pytest.MonkeyPatch, path: str, payload: dict[str, object]
+) -> None:
+    queries: list[str] = []
+
+    def unexpected_query(*_args: object, **_kwargs: object) -> list[object]:
+        queries.append("unexpected")
+        return []
+
+    monkeypatch.setattr(api, "current_skill_matches", unexpected_query)
+    monkeypatch.setattr(api, "current_career_guidance", unexpected_query)
+    app.dependency_overrides[read_database] = lambda: object()
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                f"/api/v1/candidate/fictional{path}", json=payload
+            )
+        assert response.status_code == 422
+        assert not queries
+    finally:
+        del app.dependency_overrides[read_database]
+
+
+def test_skill_investment_validates_gap_and_returns_attribution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep proposed skills read-only and evidence-backed across roles."""
+    role_row = {
+        "value": "family:ai-ml-engineer",
+        "label": "AI/ML Engineer",
+        "jobs": 1,
+        "covered_jobs": 1,
+        "oldest_observation": "2026-01-01T00:00:00Z",
+        "latest_observation": "2026-01-01T00:00:00Z",
+        "skills": [
+            {
+                "label": "PyTorch",
+                "jobs": 1,
+                "required_jobs": 0,
+                "preferred_jobs": 0,
+                "selected": False,
+                "examples": [],
+            }
+        ],
+    }
+    second_role = {
+        **role_row,
+        "value": "family:data-engineer",
+        "label": "Data Engineer",
+        "skills": [
+            {
+                "label": "SQL",
+                "jobs": 1,
+                "required_jobs": 0,
+                "preferred_jobs": 0,
+                "selected": False,
+                "examples": [],
+            }
+        ],
+    }
+    monkeypatch.setattr(
+        api,
+        "current_career_guidance",
+        lambda _db, _skills, roles: [
+            row for row in (role_row, second_role) if row["value"] in roles
+        ],
+    )
+    received: list[object] = []
+
+    def investment(*args: object) -> dict[str, object]:
+        received.append(args[2])
+        return {
+            "baseline_matches": 1,
+            "after_matches": 2,
+            "newly_matching": 1,
+            "examples": [
+                {
+                    "title": "AI Engineer",
+                    "company": "Fixture",
+                    "source_url": "https://example.invalid/job",
+                    "provider_id": "fictional",
+                    "observed_at": "2026-01-01T00:00:00Z",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(
+        api,
+        "current_skill_investment",
+        investment,
+    )
+    app.dependency_overrides[read_database] = lambda: object()
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/candidate/fictional/skill-investment",
+                json={
+                    "skills": ["FastAPI"],
+                    "proposed_skill": "PyTorch",
+                    "roles": ["family:ai-ml-engineer"],
+                },
+            )
+            assert response.status_code == 200
+            assert response.json()["newly_matching"] == 1
+            assert response.json()["proposed_skill"] == "PyTorch"
+            assert response.json()["proposed_skills"] == ["PyTorch"]
+            assert response.json()["examples"][0]["attribution"] == "fictional"
+
+            combined = client.post(
+                "/api/v1/candidate/fictional/skill-investment",
+                json={
+                    "skills": ["FastAPI"],
+                    "proposed_skills": ["PyTorch", "SQL", "PyTorch"],
+                    "roles": ["family:ai-ml-engineer", "family:data-engineer"],
+                },
+            )
+            assert combined.status_code == 200
+            assert combined.json()["proposed_skills"] == ["PyTorch", "SQL"]
+            assert combined.json()["proposed_skill"] is None
+            assert received[-1] == ["PyTorch", "SQL"]
+
+            already_selected = client.post(
+                "/api/v1/candidate/fictional/skill-investment",
+                json={
+                    "skills": ["FastAPI"],
+                    "proposed_skill": "FastAPI",
+                    "roles": ["family:ai-ml-engineer"],
+                },
+            )
+            assert already_selected.status_code == 422
+            unsupported = client.post(
+                "/api/v1/candidate/fictional/skill-investment",
+                json={
+                    "skills": ["FastAPI"],
+                    "proposed_skill": "Not a catalog skill",
+                    "roles": ["family:ai-ml-engineer"],
+                },
+            )
+            assert unsupported.status_code == 422
+            not_a_role_gap = client.post(
+                "/api/v1/candidate/fictional/skill-investment",
+                json={
+                    "skills": ["FastAPI"],
+                    "proposed_skill": "SQL",
+                    "roles": ["family:ai-ml-engineer"],
+                },
+            )
+            assert not_a_role_gap.status_code == 422
+            for proposed in (
+                [],
+                ["PyTorch", "FastAPI"],
+                ["PyTorch", "SQL"],
+                ["PyTorch", "Not a catalog skill"],
+            ):
+                invalid = client.post(
+                    "/api/v1/candidate/fictional/skill-investment",
+                    json={
+                        "skills": ["FastAPI"],
+                        "proposed_skills": proposed,
+                        "roles": ["family:ai-ml-engineer"],
+                    },
+                )
+                assert invalid.status_code == 422
+            conflicting = client.post(
+                "/api/v1/candidate/fictional/skill-investment",
+                json={
+                    "skills": ["FastAPI"],
+                    "proposed_skill": "PyTorch",
+                    "proposed_skills": ["PyTorch"],
+                    "roles": ["family:ai-ml-engineer"],
+                },
+            )
+            assert conflicting.status_code == 422
+    finally:
+        del app.dependency_overrides[read_database]
+
+
+def test_skill_investment_uses_exact_counts_and_limits_examples(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep exact totals independent from the match query's top-20 page."""
+    calls: list[dict[str, object]] = []
+
+    def matches(
+        _connection: object,
+        skills: list[str],
+        _work_policy: str | None = None,
+        _target_seniority: str | None = None,
+        _eligibility: str | None = None,
+        _experience_years: int | None = None,
+        _employment_type: str | None = None,
+        *,
+        role_groups: list[str] | None = None,
+        only_skills: list[str] | None = None,
+        baseline_skills: list[str] | None = None,
+        include_total: bool = False,
+    ) -> list[dict[str, object]]:
+        calls.append(
+            {
+                "skills": skills,
+                "role_groups": role_groups,
+                "only_skills": only_skills,
+                "baseline_skills": baseline_skills,
+                "include_total": include_total,
+            }
+        )
+        if only_skills:
+            return [
+                {
+                    "total_matches": 4,
+                    "title": f"New listing {index}",
+                    "company": "Fixture",
+                    "display_source_url": (f"https://example.invalid/{index}"),
+                    "display_provider_id": "fictional",
+                    "observed_at": "2026-01-01T00:00:00Z",
+                }
+                for index in range(3)
+            ]
+        return [{"total_matches": 21 if len(skills) == 1 else 25}]
+
+    monkeypatch.setattr(read_models, "current_skill_matches", matches)
+    result = read_models.current_skill_investment(
+        cast(read_models.Database, object()),
+        ["FastAPI"],
+        ["PyTorch", "SQL"],
+        ["family:ai-ml-engineer"],
+    )
+
+    assert result["baseline_matches"] == 21
+    assert result["after_matches"] == 25
+    assert result["newly_matching"] == 4
+    examples = result["examples"]
+    assert isinstance(examples, list)
+    assert len(examples) == 3
+    assert calls[-1] == {
+        "skills": ["FastAPI", "PyTorch", "SQL"],
+        "role_groups": ["family:ai-ml-engineer"],
+        "only_skills": ["PyTorch", "SQL"],
+        "baseline_skills": ["FastAPI"],
+        "include_total": True,
+    }
 
 
 def test_candidate_profile_requires_authentication(
@@ -1442,6 +1701,114 @@ def test_search_current_jobs() -> None:
                 assert example["provider_id"] == "fictional"
                 assert example["attribution"] == "fictional"
                 assert example["observed_at"]
+                connection.execute(
+                    """
+                    WITH vacancy AS (
+                        INSERT INTO careersignal.canonical_jobs
+                            (title, company)
+                        VALUES ('AI Engineer', 'Simulator Fixture')
+                        RETURNING id
+                    )
+                    INSERT INTO careersignal.source_records (
+                        provider_id, run_id, external_id, canonical_job_id,
+                        source_url, normalized_title, normalized_company,
+                        description_skills, description_skill_version
+                    )
+                    SELECT 'fictional',
+                           '00000000-0000-4000-8000-000000000001',
+                           id::text, id, 'https://example.invalid/pytorch',
+                           'AI Engineer', 'Simulator Fixture',
+                           ARRAY['PyTorch'], 'fixture/v1'
+                    FROM vacancy
+                    """
+                )
+                investment = client.post(
+                    "/api/v1/candidate/fictional/skill-investment",
+                    json={
+                        "skills": ["FastAPI"],
+                        "proposed_skill": "PyTorch",
+                        "roles": ["family:ai-ml-engineer"],
+                    },
+                )
+                assert investment.status_code == 200
+                assert investment.json()["baseline_matches"] == 1
+                assert investment.json()["after_matches"] == 2
+                assert investment.json()["newly_matching"] == 1
+                assert investment.json()["basis"] == "current_listings"
+                example = investment.json()["examples"][0]
+                assert example["title"] == "AI Engineer"
+                assert example["company"] == "Simulator Fixture"
+                assert example["source_url"] == (
+                    "https://example.invalid/pytorch"
+                )
+                assert example["provider_id"] == "fictional"
+                assert example["attribution"] == "fictional"
+                assert example["observed_at"]
+                connection.execute(
+                    """
+                    WITH vacancy AS (
+                        INSERT INTO careersignal.canonical_jobs
+                            (title, company)
+                        VALUES ('AI Engineer', 'Combined Fixture')
+                        RETURNING id
+                    )
+                    INSERT INTO careersignal.source_records (
+                        provider_id, run_id, external_id, canonical_job_id,
+                        source_url, normalized_title, normalized_company,
+                        description_skills, description_skill_version
+                    )
+                    SELECT 'fictional',
+                           '00000000-0000-4000-8000-000000000001',
+                           id::text, id, 'https://example.invalid/combined',
+                           'AI Engineer', 'Combined Fixture',
+                           ARRAY['PyTorch', 'TypeScript'], 'fixture/v1'
+                    FROM vacancy
+                    """
+                )
+                connection.execute(
+                    """
+                    INSERT INTO careersignal.source_records (
+                        provider_id, run_id, external_id, canonical_job_id,
+                        source_url, normalized_title, normalized_company,
+                        description_skills, description_skill_version
+                    )
+                    SELECT provider_id, run_id, external_id || '-duplicate',
+                           canonical_job_id, 'https://example.invalid/duplicate',
+                           normalized_title, normalized_company,
+                           description_skills, description_skill_version
+                    FROM careersignal.source_records
+                    WHERE normalized_company = 'Combined Fixture'
+                    """
+                )
+                combined = client.post(
+                    "/api/v1/candidate/fictional/skill-investment",
+                    json={
+                        "skills": ["FastAPI"],
+                        "proposed_skills": ["PyTorch", "TypeScript"],
+                        "roles": [
+                            "family:ai-ml-engineer",
+                            "family:frontend-engineer",
+                        ],
+                    },
+                )
+                assert combined.status_code == 200
+                assert combined.json()["baseline_matches"] == 1
+                assert combined.json()["after_matches"] == 5
+                assert combined.json()["newly_matching"] == 4
+                assert combined.json()["proposed_skills"] == [
+                    "PyTorch",
+                    "TypeScript",
+                ]
+                assert len(combined.json()["examples"]) == 3
+                invalid_investment = client.post(
+                    "/api/v1/candidate/fictional/skill-investment",
+                    json={
+                        "skills": ["FastAPI"],
+                        "proposed_skill": "FastAPI",
+                        "roles": ["family:ai-ml-engineer"],
+                    },
+                )
+                assert invalid_investment.status_code == 422
                 invalid_guidance = client.post(
                     "/api/v1/candidate/fictional/career-guidance",
                     json={"skills": ["FastAPI"], "roles": ["unknown-role"]},

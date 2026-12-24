@@ -147,7 +147,9 @@ def main() -> None:
     if len(sys.argv) != 2 or sys.argv[1] not in ("pdf", "docx", "odt"):
         raise ValueError
     for limit, value in (
-        (resource.RLIMIT_AS, 256 * 1024 * 1024),
+        # Poppler needs headroom for its mapped libraries and font data on
+        # hosted runners; the outer process still caps the file, CPU and time.
+        (resource.RLIMIT_AS, 512 * 1024 * 1024),
         (resource.RLIMIT_CPU, 3),
         (resource.RLIMIT_CORE, 0),
         (resource.RLIMIT_FSIZE, MAX_FILE),

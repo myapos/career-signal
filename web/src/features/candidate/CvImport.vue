@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { ListPlus, Plus, X } from '@lucide/vue'
 import { useCvImport } from '@/features/candidate/utils/useCvImport'
+import IconButton from '@/shared/IconButton.vue'
 import SeverityIcon from '@/shared/SeverityIcon.vue'
 
 defineProps<{ token: string }>()
@@ -26,11 +28,15 @@ const { suggestions, checked, error, busy, choose, clear, apply, applyAll } = us
           <strong>{{ item.skill }}</strong> {{ skills.includes(item.skill) ? '· Already in profile' : '' }}
           <small>Line {{ item.line }} · {{ item.excerpt }}</small>
         </label>
-        <button type="button" :disabled="!checked.length" @click="skills = apply(skills)">Add selected skills</button>
-        <button type="button" :disabled="suggestions.every(item => skills.includes(item.skill))" @click="skills = applyAll(skills)">Add all skills</button>
       </template>
     </template>
-    <button v-if="busy || suggestions || error" type="button" @click="clear">{{ busy ? 'Cancel' : 'Dismiss' }}</button>
+    <div v-if="busy || suggestions || error" class="import-actions">
+      <template v-if="suggestions && suggestions.length">
+        <IconButton :icon="Plus" label="Add selected skills" plain :disabled="!checked.length" @click="skills = apply(skills)" />
+        <IconButton :icon="ListPlus" label="Add all skills" plain :disabled="suggestions.every(item => skills.includes(item.skill))" @click="skills = applyAll(skills)" />
+      </template>
+      <IconButton :icon="X" :label="busy ? 'Cancel' : 'Dismiss'" plain @click="clear" />
+    </div>
   </fieldset>
 </template>
 
@@ -39,5 +45,5 @@ fieldset { min-inline-size: 0; margin-block: 1rem; }
 input[type=file] { max-width: 100%; }
 label, small { display: block; margin-block: .5rem; overflow-wrap: anywhere; }
 .import-error { display: flex; align-items: flex-start; gap: .5rem; }
-button { margin: .5rem .5rem 0 0; }
+.import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; margin-block-start: .5rem; }
 </style>

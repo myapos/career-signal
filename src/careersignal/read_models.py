@@ -296,15 +296,27 @@ def current_skill_matches(
     eligibility: str | None = None,
     experience_years: int | None = None,
     employment_type: str | None = None,
+    *,
+    role_groups: list[str] | None = None,
+    only_skills: list[str] | None = None,
+    baseline_skills: list[str] | None = None,
+    include_total: bool = False,
+    target_role: str | None = None,
 ) -> list[dict[str, object]]:
     """Filter eligible jobs and rank them by skill overlap and preferences."""
     with connection.cursor(row_factory=dict_row) as cursor:
-        cursor.execute(
+        extra_columns = (
+            sql.SQL(", observed_at, count(*) OVER() AS total_matches")
+            if include_total
+            else sql.SQL("")
+        )
+        query = (
             _SENIORITY_RULES
             + sql.SQL("""
             , evidence_sources AS (
                 SELECT DISTINCT ON (canonical_job_id)
                        canonical_job_id AS id, normalized_title AS title,
+                       {role_group} AS role_group,
                        normalized_company AS company, observed_at,
                        source_url AS display_source_url,
                        provider_id AS display_provider_id, description_skills,
@@ -326,7 +338,8 @@ def current_skill_matches(
                   ))
                 ORDER BY canonical_job_id, observed_at DESC, o.id
             ), evidence AS (
-                SELECT id, title, company, observed_at, display_source_url,
+                SELECT id, title, role_group, company, observed_at,
+                       display_source_url,
                        display_provider_id, work_policy,
                        description_skill_priorities, seniority_key,
                        eligibility_text, employment_type,
@@ -346,7 +359,8 @@ def current_skill_matches(
                 WHERE cardinality(description_skills) > 0
             ), matches AS (
                 SELECT id, title, company, observed_at, display_source_url,
-                       observed_skills, display_provider_id, work_policy,
+                       role_group, observed_skills, display_provider_id,
+                       work_policy,
                        description_skill_priorities,
                        CASE
                            WHEN %(work_policy)s::text IS NULL THEN NULL
@@ -405,14 +419,34 @@ def current_skill_matches(
                 FROM evidence
             )
             SELECT id, title, company, display_source_url, display_provider_id,
+                   CASE WHEN %(target_role)s::text IS NULL THEN NULL
+                        ELSE role_group = %(target_role)s
+                   END AS target_role_match,
                    matched_skills, unselected_skills, work_policy,
                    work_policy_fit, description_skill_priorities,
                    seniority_key AS seniority, seniority_source, seniority_fit,
                    employment_type, employment_type_fit,
                    experience_fit, eligibility_text
+            """).format(
+                seniority_key=_SENIORITY_KEY,
+                role_group=_ROLE_GROUP,
+            )
+            + extra_columns
+            + sql.SQL("""
             FROM matches
             WHERE cardinality(matched_skills) > 0
-            ORDER BY cardinality(matched_skills)::numeric
+              AND (%(role_groups)s::text[] IS NULL
+                   OR role_group = ANY(%(role_groups)s))
+              AND (%(only_skills)s::text[] IS NULL
+                   OR observed_skills && %(only_skills)s::text[])
+              AND (%(only_skills)s::text[] IS NULL
+                   OR NOT (
+                       observed_skills && %(baseline_skills)s::text[]
+                   ))
+            ORDER BY CASE WHEN %(target_role)s::text IS NOT NULL
+                               AND role_group = %(target_role)s THEN 1
+                          ELSE 0 END DESC,
+                     cardinality(matched_skills)::numeric
                      / cardinality(observed_skills) DESC,
                      CASE work_policy_fit
                          WHEN 'preferred' THEN 1
@@ -431,7 +465,10 @@ def current_skill_matches(
                      END DESC,
                      cardinality(matched_skills) DESC, observed_at DESC, id
             LIMIT 20
-            """).format(seniority_key=_SENIORITY_KEY),
+            """)
+        )
+        cursor.execute(
+            query,
             {
                 "skills": skills,
                 "work_policy": work_policy,
@@ -439,9 +476,85 @@ def current_skill_matches(
                 "eligibility": eligibility,
                 "experience_years": experience_years,
                 "employment_type": employment_type,
+                "role_groups": role_groups,
+                "only_skills": only_skills,
+                "baseline_skills": baseline_skills or [],
+                "target_role": target_role,
             },
         )
         return cursor.fetchall()
+
+
+def current_skill_investment(
+    connection: Database,
+    skills: list[str],
+    proposed_skills: list[str],
+    role_groups: list[str],
+    work_policy: str | None = None,
+    target_seniority: str | None = None,
+    eligibility: str | None = None,
+    experience_years: int | None = None,
+    employment_type: str | None = None,
+) -> dict[str, object]:
+    """Compare current-job match counts before and after proposed skills."""
+    baseline = current_skill_matches(
+        connection,
+        skills,
+        work_policy,
+        target_seniority,
+        eligibility,
+        experience_years,
+        employment_type,
+        role_groups=role_groups,
+        include_total=True,
+    )
+    after = current_skill_matches(
+        connection,
+        [*skills, *proposed_skills],
+        work_policy,
+        target_seniority,
+        eligibility,
+        experience_years,
+        employment_type,
+        role_groups=role_groups,
+        include_total=True,
+    )
+    newly_matching = current_skill_matches(
+        connection,
+        [*skills, *proposed_skills],
+        work_policy,
+        target_seniority,
+        eligibility,
+        experience_years,
+        employment_type,
+        role_groups=role_groups,
+        only_skills=proposed_skills,
+        baseline_skills=skills,
+        include_total=True,
+    )
+
+    def total(rows: list[dict[str, object]]) -> int:
+        if not rows:
+            return 0
+        count = rows[0]["total_matches"]
+        assert isinstance(count, int)
+        return count
+
+    return {
+        "baseline_matches": total(baseline),
+        "after_matches": total(after),
+        "newly_matching": total(newly_matching),
+        "examples": [
+            {
+                "title": row["title"],
+                "company": row["company"],
+                "source_url": row["display_source_url"],
+                "provider_id": row["display_provider_id"],
+                "observed_at": row["observed_at"],
+            }
+            for row in newly_matching[:3]
+        ],
+    }
 
 
 _ROLE_LABEL = sql.SQL("""

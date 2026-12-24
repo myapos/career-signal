@@ -24,6 +24,7 @@ interface CandidateMatch {
   } | null
   matched_skills: string[]
   unselected_skills: string[]
+  target_role_match: boolean | null
 }
 
 function fetchMatches(
@@ -33,6 +34,7 @@ function fetchMatches(
   eligibility: string,
   experienceYears: number | null,
   employmentType: string,
+  targetRole: string,
 ) {
   return postJson<{ matches: CandidateMatch[] }>('/candidate/fictional/matches', {
     skills,
@@ -41,6 +43,7 @@ function fetchMatches(
     eligibility: eligibility || null,
     experience_years: experienceYears,
     employment_type: employmentType || null,
+    target_role: targetRole || null,
   })
 }
 
@@ -52,13 +55,14 @@ export function useCandidateMatches(
   experienceYears: Ref<number | null>,
   employmentType: Ref<string>,
   requestMatches = fetchMatches,
+  targetRole: Ref<string> = ref(''),
 ) {
   const loadingMatches = ref(false)
   const matchResult = ref<{ key: string; rows?: CandidateMatch[] }>()
   const eligibility = computed(() => location.value.trim())
   const selectionKey = computed(() => JSON.stringify([
     workPreference.value, seniority.value, eligibility.value, [...selectedSkills.value].sort(),
-    experienceYears.value, employmentType.value,
+    experienceYears.value, employmentType.value, targetRole.value,
   ]))
   const matches = computed(() =>
     matchResult.value?.key === selectionKey.value ? matchResult.value.rows : undefined,
@@ -75,7 +79,7 @@ export function useCandidateMatches(
     try {
       const result = await requestMatches(
         [...selectedSkills.value], workPreference.value, seniority.value, eligibility.value,
-        experienceYears.value, employmentType.value,
+        experienceYears.value, employmentType.value, targetRole.value,
       )
       matchResult.value = { key, rows: result.matches }
     } catch {

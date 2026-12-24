@@ -86,9 +86,10 @@ Execution progress is maintained separately in [STATUS.md](STATUS.md). The roadm
 - Versioned skill taxonomy and evidence-bound extraction evaluation.
 - Explainable deterministic matching with configurable criteria, required/preferred distinctions, experience relevance, seniority/eligibility checks, unknown handling, component evidence, personalized ranking, and an optional semantic signal experiment.
 - Career intelligence for target roles, transitions, learning priorities and roadmaps, portfolio projects, interview preparation, and comparison of alternative career paths grounded in collected evidence.
-- Skill-investment simulator that compares the reviewed baseline profile with a proposed-skill counterfactual, recomputes complete job matches, and estimates one-year and two-year low/base/high scenarios using demand trends, optional salary evidence, learning effort, coverage caveats, and backtested uncertainty.
+- The initial transition roadmap is deterministic and remains in the current page session. Candidates can select and reorder skills supported by target-role listings; AI-assisted guidance is a Phase 6 extension.
+- Evidence-based skill exploration: compare current distinct-job matches for selected skills with attributed examples and coverage caveats. Historical trends are a future enhancement subject to data availability, comparability, and provider terms; they do not predict future outcomes. The isolated [offline experiment](adr/0019-experimental-skill-scenarios.md) is research only, not a product requirement.
 
-**Exit gate:** unsupported-claim rate and match relevance meet thresholds set on anonymized/synthetic evaluation data; forecasts pass documented backtesting and minimum-evidence gates; cloud transmission is off by default.
+**Exit gate:** unsupported-claim rate and match relevance meet thresholds set on anonymized/synthetic evaluation data; cloud transmission is off by default. Forecasts are not required.
 
 ## Phase 6 — Agentic workflows and evaluation
 
@@ -100,6 +101,55 @@ Execution progress is maintained separately in [STATUS.md](STATUS.md). The roadm
 - Typed tools, conditional/parallel routing, persistent checkpoints, resumability, bounded loops, verification, error recovery, SSE progress, approval interrupts, and an execution view for debugging.
 - Langfuse deployment/configuration, prompt versioning, golden datasets, model/provider comparison, latency benchmarks, and regression evaluation harness.
 
+**Possible candidate-assistant use cases**
+
+These are ideas for Phase 6 exploration, not additional exit-gate commitments.
+Prefer existing deterministic services for facts and counts; use an assistant
+where explanation or dialogue adds value. Current listings describe the
+observed dataset, not the whole market or future outcomes.
+Phase 5 owns the deterministic matching and career guidance already in the
+product; Phase 6 may explain or extend those results conversationally.
+
+- **Job-fit explanations:** Explain matching skills and gaps for a chosen job,
+  citing the reviewed profile and attributed listing without claiming that the
+  candidate is qualified or predicting hiring outcomes.
+- **Career-path guidance:** Compare selected roles using current listing
+  evidence, explain recurring skills, and help explore adjacent roles.
+- **Learning coach:** Help turn candidate-selected gaps into a study plan
+  adapted to the time they choose to invest.
+- **Portfolio coach:** Suggest project ideas and milestones connected to
+  selected skills and target-role evidence.
+- **Interview practice:** Propose clearly labeled practice questions grounded
+  in a chosen listing and the candidate's reviewed experience; never present
+  them as an employer's actual questions.
+- **CV coach:** Suggest clearer, role-relevant wording based on reviewed CV
+  evidence, without adding unsupported experience or achievements.
+- **Conversational job search:** Answer natural-language questions using
+  existing filters, deterministic counts, coverage disclosures, and source
+  links.
+- **Company research and cover-letter assistance:** With explicit approval,
+  gather relevant company facts from approved, permitted sources, such as an
+  approved search provider or company-provided material. Show sources and
+  retrieval dates so the candidate can select facts for company-specific
+  talking points or an experimental, in-session draft preview based on a
+  chosen job and reviewed experience. Flag missing evidence and never invent
+  company or candidate claims. Phase 6 research is on demand; scheduled company
+  monitoring and application-document workflows belong to Phase 7.
+
+Across these ideas, cite source evidence and distinguish it from suggestions.
+Treat retrieved content as untrusted data, follow source access and retention
+terms, and do not scrape or bypass provider controls. Candidate data stays
+local by default; cloud use is opt-in per capability. External requests and
+other side effects require explicit approval, and agents never send
+applications or messages on their own.
+
+**Phase boundary:** Phase 6 may explore generated wording and draft previews;
+it does not create saved application documents or attachments. Any conversation
+history or checkpoints follow their own privacy and retention policies. Phase 7
+owns the candidate-facing document lifecycle, including creation, review,
+saving, versioning, and attachments, and may reuse Phase 6 assistance where
+available. Its core application workflow must remain usable without a model.
+
 **Exit gate:** workflows recover from tool/model failure, remain useful without a model for non-AI tasks, and cannot authorize their own external actions.
 
 ## Phase 7 — Applications and automation
@@ -108,8 +158,8 @@ Execution progress is maintained separately in [STATUS.md](STATUS.md). The roadm
 
 - Saved jobs and application status history.
 - Kanban application pipeline, status history, response tracking, and response/success analytics.
-- Evidence-grounded cover-letter/CV-tailoring/email drafts with versioned attachments.
-- n8n schedules for ingestion, company monitoring, personalized alerts, weekly reports, notifications, email integrations, and follow-up reminders through stable APIs; exported workflows remain version controlled.
+- Create, review, save, and version evidence-grounded cover-letter, CV-tailoring, and email drafts with attachments; optionally reuse Phase 6 assistance without requiring a model for the core workflow.
+- n8n schedules for ingestion, recurring company monitoring, personalized alerts, weekly reports, notifications, email integrations, and follow-up reminders through stable APIs; exported workflows remain version controlled.
 - Approval-gated, idempotent email or other external integrations with dry-run defaults.
 - User settings for notification preferences, schedules, watchlists, provider/model configuration (including ingestion page budgets), privacy/fallback policy, and data retention.
 

@@ -15,4 +15,8 @@ Read stored results on page load. Treat explicit refresh as an ingestion request
 
 Verify keyboard and focus behavior, accessible names, and status indicators that work without relying on color. Test visible behavior with fixture-backed responses.
 
+Prefer icon buttons with concise tooltips for lightweight utility actions instead of repeated text buttons, while keeping the accessible label explicit and primary actions clearly textual.
+
+Prefer icons without backgrounds or borders. Preserve visible keyboard focus and communicate selected states without relying on color alone.
+
 Keep Vue components thin. Use their script blocks for typed props and emits, template refs, composable wiring, and direct presentation bindings to tested helpers. Move state transitions, watchers, asynchronous workflows, and derived view models into feature-local `utils/use*.ts` composables. Put reusable pure calculations in typed utility functions. Keep simple template expressions, static labels, and native element wiring close to the markup. Give each new composable a colocated spec and preserve component coverage for the rendered interaction.

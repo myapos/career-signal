@@ -65,6 +65,7 @@ from careersignal.read_models import (
     current_career_guidance,
     current_career_roles,
     current_jobs,
+    current_skill_investment,
     current_skill_matches,
     eligibility_options,
     job_detail,
@@ -617,6 +618,7 @@ class CandidateMatchRequest(BaseModel):
         | None
     ) = None
     eligibility: str | None = Field(default=None, max_length=120)
+    target_role: str | None = Field(default=None, min_length=1, max_length=400)
     experience_years: Annotated[int | None, Field(ge=0, le=60)] = None
     employment_type: (
         Literal[
@@ -634,6 +636,60 @@ class CandidateMatchRequest(BaseModel):
     @classmethod
     def normalize_empty_experience_years(cls, value: object) -> object:
         return None if value == "" else value
+
+    @field_validator("eligibility", "target_role")
+    @classmethod
+    def reject_null_filter_characters(cls, value: str | None) -> str | None:
+        if value is not None and "\x00" in value:
+            raise ValueError(
+                "Candidate filters must not contain null characters."
+            )
+        return value
+
+
+class CandidateSkillInvestmentRequest(CandidateMatchRequest):
+    """Proposed catalog skills and the current target roles to compare."""
+
+    proposed_skill: str | None = None
+    proposed_skills: list[str] | None = Field(
+        default=None, min_length=1, max_length=len(CANDIDATE_SKILL_CATALOG)
+    )
+    roles: list[Annotated[str, Field(min_length=1, max_length=400)]] = Field(
+        min_length=1, max_length=3
+    )
+
+    @field_validator("roles")
+    @classmethod
+    def reject_null_role_characters(cls, roles: list[str]) -> list[str]:
+        if any("\x00" in role for role in roles):
+            raise ValueError(
+                "Candidate roles must not contain null characters."
+            )
+        return roles
+
+
+class CandidateSkillInvestmentExample(BaseModel):
+    """An attributed current listing newly matched by a proposed skill."""
+
+    title: str
+    company: str | None
+    source_url: str
+    provider_id: str
+    observed_at: datetime
+    attribution: str
+
+
+class CandidateSkillInvestment(BaseModel):
+    """Exact current-listing counts for proposed skills."""
+
+    proposed_skill: str | None
+    proposed_skills: list[str]
+    roles: list[str]
+    basis: Literal["current_listings"] = "current_listings"
+    baseline_matches: int
+    after_matches: int
+    newly_matching: int
+    examples: list[CandidateSkillInvestmentExample]
 
 
 @app.post("/api/v1/candidate/fictional/matches")
@@ -665,6 +721,9 @@ def fictional_candidate_matches(
     employment_type = (
         None if isinstance(selection, list) else selection.employment_type
     )
+    target_role = (
+        None if isinstance(selection, list) else selection.target_role
+    )
     matches = current_skill_matches(
         database,
         sorted(set(skills)),
@@ -673,6 +732,7 @@ def fictional_candidate_matches(
         (eligibility or "").strip() or None,
         experience_years,
         employment_type,
+        target_role=target_role,
     )
     for match in matches:
         provider_id = str(match["display_provider_id"])
@@ -680,6 +740,99 @@ def fictional_candidate_matches(
             0
         ]
     return {"matches": matches}
+
+
+@app.post(
+    "/api/v1/candidate/fictional/skill-investment",
+    response_model=CandidateSkillInvestment,
+)
+def fictional_candidate_skill_investment(
+    database: ReadDatabase,
+    selection: CandidateSkillInvestmentRequest,
+) -> CandidateSkillInvestment:
+    """Compare exact current-job matches after adding role-gap skills."""
+    skills = sorted(set(selection.skills))
+    if any(label not in CANDIDATE_SKILL_CATALOG for label in skills):
+        raise HTTPException(422, "Choose recognized skill labels")
+    if (selection.proposed_skill is None) == (
+        selection.proposed_skills is None
+    ):
+        raise HTTPException(422, "Choose one or more proposed skills")
+    if selection.proposed_skills is not None:
+        proposed = list(dict.fromkeys(selection.proposed_skills))
+    else:
+        assert selection.proposed_skill is not None
+        proposed = [selection.proposed_skill]
+    if any(label not in CANDIDATE_SKILL_CATALOG for label in proposed):
+        raise HTTPException(422, "Choose recognized proposed skills")
+    if any(label in skills for label in proposed):
+        raise HTTPException(422, "A proposed skill is already selected")
+    roles = list(dict.fromkeys(selection.roles))
+    role_rows = current_career_guidance(database, skills, roles)
+    guidance = CandidateCareerGuidance(
+        roles=[CandidateCareerPath.model_validate(role) for role in role_rows]
+    )
+    if {role.value for role in guidance.roles} != set(roles):
+        raise HTTPException(
+            422, "Choose current roles with usable description evidence"
+        )
+    gap_skills = {
+        skill.label
+        for role in guidance.roles
+        for skill in role.skills
+        if not skill.selected
+    }
+    if not set(proposed).issubset(gap_skills):
+        raise HTTPException(
+            422, "Choose an unselected skill from the selected target roles"
+        )
+
+    result = current_skill_investment(
+        database,
+        skills,
+        proposed,
+        roles,
+        selection.work_policy,
+        selection.target_seniority,
+        (selection.eligibility or "").strip() or None,
+        selection.experience_years,
+        selection.employment_type,
+    )
+
+    def count(name: str) -> int:
+        value = result.get(name)
+        if not isinstance(value, int):
+            raise TypeError(f"Skill investment result has invalid {name}")
+        return value
+
+    raw_examples = result.get("examples")
+    if not isinstance(raw_examples, list):
+        raise TypeError("Skill investment result has invalid examples")
+    examples: list[CandidateSkillInvestmentExample] = []
+    for raw_example in raw_examples:
+        if not isinstance(raw_example, dict):
+            raise TypeError("Skill investment example is not an object")
+        provider_id = raw_example.get("provider_id")
+        if not isinstance(provider_id, str):
+            raise TypeError("Skill investment example has invalid provider")
+        attribution = ATTRIBUTION.get(provider_id, (provider_id, ""))[0]
+        examples.append(
+            CandidateSkillInvestmentExample.model_validate(
+                {
+                    **raw_example,
+                    "attribution": attribution,
+                }
+            )
+        )
+    return CandidateSkillInvestment(
+        proposed_skill=proposed[0] if len(proposed) == 1 else None,
+        proposed_skills=proposed,
+        roles=roles,
+        baseline_matches=count("baseline_matches"),
+        after_matches=count("after_matches"),
+        newly_matching=count("newly_matching"),
+        examples=examples,
+    )
 
 
 @app.get("/api/v1/jobs")

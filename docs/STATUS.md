@@ -19,10 +19,10 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 
 ## Current snapshot
 
-- **Latest completed phase:** Phase 4 — Market intelligence
-- **Current phase:** Phase 5 — Candidate profile and matching
+- **Latest completed phase:** Phase 5 — Candidate profile and matching
+- **Next phase:** Phase 6 — Agentic workflows and evaluation
 - **Last updated:** 2026-12-24
-- **Next gate:** Verify local profile save, sign-out, reload after sign-in, and deletion with a disposable profile.
+- **Next gate:** Verify PDF preview in Phase 5 CI after installing Poppler and increasing the isolated worker's address-space cap to 512 MiB; then verify Phase 6 workflow recovery, model-free operation and approval controls.
 
 ## Phase summary
 
@@ -33,7 +33,7 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 | 2 — Provider ingestion and normalization | Complete | 2026-12-21 | 2026-12-21 | [Live baseline syncs, regression tests, and CI](#phase-2--provider-ingestion-and-normalization) |
 | 3 — Deduplication and data quality | Complete | 2026-12-21 | 2026-12-21 | [MVP demo, local regression tests, and CI](#phase-3--deduplication-and-data-quality) |
 | 4 — Market intelligence | Complete | 2026-12-22 | 2026-12-23 | [Read API and contract tests](#phase-4--market-intelligence) |
-| 5 — Candidate profile and matching | In progress | 2026-12-23 | — | [Fictional candidate draft](#phase-5--candidate-profile-and-matching) |
+| 5 — Candidate profile and matching | Complete | 2026-12-23 | 2026-12-24 | [Evaluation and privacy](EVALUATION.md#phase-5-exit-verification) |
 | 6 — Agentic workflows and evaluation | Not started | — | — | — |
 | 7 — Applications and automation | Not started | — | — | — |
 
@@ -287,7 +287,7 @@ Record progress and verification links under the relevant item as work lands.
 
 - [x] [Session regression tests](../tests/test_api.py) verify that changing the allowed Google address invalidates previous sessions and malformed CSRF headers return 403.
 
-**State:** In progress
+**State:** Complete
 
 **Exit gate:** Unsupported-claim and matching-quality thresholds pass on synthetic or anonymized evaluation data; cloud transmission remains disabled by default.
 
@@ -318,14 +318,18 @@ Record progress and verification links under the relevant item as work lands.
   - [x] Require an authorized session and CSRF token. Validate PDF/DOCX/ODT content and enforce parser resource limits.
   - [x] Extract skills with supporting excerpts using the existing catalog. Show a clear fallback for scans and unreadable files.
   - [x] Let candidates accept selected skills, add all skills or dismiss suggestions, preserve manual skills, and save only after review.
+  - CV review actions use borderless add and dismiss icons with accessible labels and tooltips, including on hover; their behavior is covered in the [CV import UI tests](../web/src/features/candidate/CvImport.spec.ts).
   - [x] Test invalid files, access denial, cancellation, cleanup, and save/reload using synthetic documents.
   - [Parser tests](../tests/test_cv_import.py) cover PDF, DOCX, and synthetic ODT documents, malformed files, expansion limits and timeouts. [HTTP tests](../tests/test_api.py) exercise preview and explicit save/reload with a fake repository. [UI tests](../web/src/features/candidate/CvImport.spec.ts) and [cancellation tests](../web/src/features/candidate/utils/useCvImport.spec.ts) cover review and cleanup. The full backend suite passed (91 passed, 13 skipped); all 127 frontend tests passed. Frontend build and lint, plus Python Ruff and mypy checks, passed.
-  - [ ] Verify the signed-in flow in a browser with a fictional document and disposable PostgreSQL profile.
+  - [x] Verify the signed-in CV upload flow in a browser. The user confirmed manual verification with a disposable signed-in profile.
 
 - [x] Extend ranking with configurable work, seniority, and experience criteria, plus exact employment-type filtering. The API retains unknown seniority and experience as unspecified, while a selected employment type excludes listings without that exact label. Candidate-focused Vitest, Vue type checking, frontend lint, and focused Python regressions pass.
-- [ ] Complete evidence-backed career guidance for target roles, transitions, learning priorities, portfolio projects, interview prep, and career-path comparisons.
+- [x] Complete evidence-backed career guidance for target roles, transitions, learning priorities, portfolio projects, interview prep, and career-path comparisons.
+  - Added spacing between the transition ideas heading and its description in the [career action plan](../web/src/features/candidate/CareerActionPlan.vue).
+  - Added a deterministic, session-only transition roadmap for each compared role: evidence-ranked skills that the candidate can select and reorder, and portfolio and interview exercises. The guidance links to attributed listing examples and flags small samples. See [career action plan](../web/src/features/candidate/CareerActionPlan.vue) and its [tests](../web/src/features/candidate/utils/useCareerRoadmap.spec.ts). Persistence and richer personalization are future work; AI-assisted guidance belongs to Phase 6.
   - Implemented the first role-path comparison slice: compare up to three current role groups, show unselected skills with distinct-job counts, required/preferred evidence counts, and attributed listing examples. Comparisons use healthy current market evidence and do not yet apply candidate location or work preferences. The [PostgreSQL API regression](../tests/test_api.py) passed in the [database workflow](../.github/workflows/database.yml) for PR #5.
   - The Candidate page opens a searchable role picker with all eligible role groups; typing filters the list. Selected roles appear as removable labels. The help disclosure explains that this is aggregated role evidence, separate from the Job matches list. See the [candidate UI spec](../web/src/features/candidate/CandidateProfile.spec.ts).
+  - Job matching and path comparison use inline, borderless icon actions with tooltips; the role clear-all action sits beside compare when three roles are selected. See the [candidate UI spec](../web/src/features/candidate/CandidateProfile.spec.ts).
 - [x] Implement Google OIDC sign-in, allowlisted server-side authorization, CSRF-protected local profile persistence, and profile deletion. Store only structured fields and the Google subject; see ADR 0017 for the subsequent upload flow. See [ADR 0016](adr/0016-google-oidc-local-candidate-profiles.md), [migration 0014](../db/migrations/0014_candidate_profiles.sql), the [API regressions](../tests/test_api.py), and the [Candidate account UI](../web/src/features/candidate/CandidateProfile.vue).
   - Migration 14, restricted-role CRUD, and the authenticated profile HTTP round-trip passed against disposable PostgreSQL 17 with fake OIDC claims. The configured local database and live Google credentials were not used.
 - [x] Review Phase 5 profile changes. [Account tests](../web/src/features/candidate/utils/useCandidateAccount.spec.ts) cover edits during saves and serialized sign-out. [API tests](../tests/test_api.py) cover disabled sign-in, junior experience boundaries, and PostgreSQL Go and R title filtering. The [smoke check](../db/smoke.sql) expects migration 14.
@@ -334,11 +338,18 @@ Record progress and verification links under the relevant item as work lands.
 - [x] Display selected titles as removable chips inside the candidate role search and clear the query after selection. See [component tests](../web/src/features/candidate/CandidateProfile.spec.ts).
 - [x] Accept Enter during candidate role search for a single incoming match. See the [role picker regression](../web/src/features/candidate/CandidateProfile.spec.ts).
 - [x] Support Enter for a unique skill suggestion or exact match. See the [keyboard regression](../web/src/features/candidate/CandidateProfile.spec.ts).
-- [x] [PR #5](https://github.com/myapos/career-signal/pull/5) passed all five checks and is ready to merge. Database foundation and frontend tests passed on both push and pull request. GitGuardian detected no secrets.
+- [x] [PR #5](https://github.com/myapos/career-signal/pull/5) previously passed all five checks; subsequent candidate changes introduced a [database workflow failure](https://github.com/myapos/career-signal/actions/runs/51614579088) in PDF preview tests. The workflow installs Poppler, and the isolated worker now allows 512 MiB address space for Poppler while retaining file, CPU, output, and wall-clock limits. Local PDF preview tests pass; a new CI run must verify the fix.
 - [x] User confirmed live Google sign-in in both regular and private browser windows. See the [local OAuth setup and verification guide](google-sign-in.md).
-- [ ] Apply migration 14 to the configured local PostgreSQL database if pending and verify save, sign-out, reload after sign-in, and deletion with a disposable profile. Automated tests use fake identity claims; live credentials are not configured in this environment. Google MFA is not enforced or verified by the application; any required second-factor guarantee needs an enforced Google policy or a separate MFA design.
-- [ ] Build the skill-investment simulator to compare baseline and proposed-skill matches, then estimate one- and two-year low, base, and high scenarios with coverage and backtesting.
-- [ ] Verify the Phase 5 exit gate with a broader labeled sample. Record unsupported-claim and match-relevance results, forecast evidence and backtesting results, and confirm cloud transmission is off by default.
+- [x] Verify profile save, sign-out, reload after sign-in, and deletion with a disposable signed-in profile. The user confirmed these steps manually. Automated tests use fake identity claims. Google MFA is not enforced or verified by the application; any required second-factor guarantee needs an enforced Google policy or a separate MFA design.
+- [x] Implement the deterministic current-listing skill-investment slice: compare exact distinct-job baseline and proposed-skill matches across selected target roles, show up to three attributed examples, and keep the profile unchanged. See [ADR 0018](adr/0018-current-listing-skill-counterfactual.md), the [read model](../src/careersignal/read_models.py), [API contract](../src/careersignal/api.py), [candidate UI](../web/src/features/candidate/CandidateProfile.vue), and [API/UI regressions](../tests/test_api.py).
+  - Combined role-gap selections count each matching job once; the legacy single-skill request remains supported. The [API regression](../tests/test_api.py), [selection tests](../web/src/features/candidate/utils/useCandidateSkillInvestment.spec.ts), and [component regression](../web/src/features/candidate/CandidateProfile.spec.ts) cover the extension. All 106 backend tests passed against an isolated seeded PostgreSQL instance; 138 frontend tests passed, with fixture-backed browser checks for multi-role selection and removal.
+  - The role skill lists and current-listing comparison use a responsive side-by-side layout, with a sticky result panel on wider screens. See the [candidate UI regression](../web/src/features/candidate/CandidateProfile.spec.ts). A fixture-backed browser check covered wide and narrow layouts, keyboard retry, and dark mode.
+- [x] Paginate candidate job matches and each role's skills to explore in groups of five; pagination resets when results change. See the [pagination tests](../web/src/shared/PaginatedList.spec.ts).
+- [x] Search the loaded job matches by title, company, or tracked skill, and search each role's skills to explore. See the [search tests](../web/src/shared/utils/useListSearch.spec.ts).
+  - Final local review verification: 99 backend tests passed and 13 skipped; all 146 frontend tests, the production build, frontend lint, Ruff, and mypy passed. PostgreSQL-backed API and Phase 5 evaluation cases were skipped because their disposable database URLs were not configured for this run.
+- [x] Review the staged Phase 5 changes: restore role-skill search, disclose that job search covers at most 20 loaded matches, and reject null characters in candidate filters before querying PostgreSQL. See the [candidate UI regression](../web/src/features/candidate/CandidateProfile.spec.ts) and [API regression](../tests/test_api.py). Review verification passed 115 backend tests against disposable PostgreSQL with the restricted app role, the separate Phase 5 evaluation, 146 frontend tests, the frontend build and lint, Ruff, and mypy. Browser interaction was not repeated for these fixes.
+- [x] Decide to replace candidate-facing one- and two-year forecasts with evidence-based skill exploration. The existing current-listing comparison remains available; historical trends are future work subject to coverage, comparability and provider terms. Past trends must not be presented as reliable predictions. The [offline experiment](adr/0019-experimental-skill-scenarios.md) remains research only. See the [historical data investigation](historical-data-sources.md).
+- [x] The [Phase 5 evaluation](EVALUATION.md#phase-5-exit-verification) passed. All ten fictional profiles met both top-ten targets. All 120 filtered results respected hard filters. The SQL evaluation checked 138 structured claims against fixture evidence; seven browser assertions checked the displayed fixture facts. Chrome verified target-role selection and removal. Local processing checks found zero outbound model requests. The synthetic listings reuse patterns across four roles.
 
 The [Phase 5 roadmap](ROADMAP.md#phase-5--candidate-profile-and-matching) also tracks an optional semantic ranking experiment.
 
@@ -350,6 +361,8 @@ The [Phase 5 roadmap](ROADMAP.md#phase-5--candidate-profile-and-matching) also t
 
 **Planned outcomes:** LLM gateway; grounded conversational assistant; justified LangGraph workflows; typed tools; conditional/parallel routing; checkpoints and resumability; verification and approval interrupts; streaming progress; execution debugging; Langfuse, prompt versioning, golden datasets, model comparisons, and regression evaluations.
 
+**Exploration:** The [Phase 6 roadmap](ROADMAP.md#phase-6--agentic-workflows-and-evaluation) lists possible candidate-assistant use cases, including on-demand company research and draft previews. These ideas do not change the exit gate. Phase 7 owns saved, versioned application documents and recurring monitoring.
+
 **Evidence:** None yet.
 
 ### Phase 7 — Applications and automation
@@ -358,7 +371,7 @@ The [Phase 5 roadmap](ROADMAP.md#phase-5--candidate-profile-and-matching) also t
 
 **Exit gate:** Duplicate-execution tests, approval audit trails, dry runs, and simulated failure recovery pass.
 
-**Planned outcomes:** Saved jobs; Kanban application history and response analytics; grounded document/email drafts and attachments; version-controlled n8n workflows for monitoring, reports, alerts, email and reminders; settings and notification preferences; approval-gated idempotent integrations.
+**Planned outcomes:** Saved jobs; Kanban application history and response analytics; creation, review, saving, and versioning of grounded document/email drafts and attachments; version-controlled n8n workflows for recurring monitoring, reports, alerts, email and reminders; settings and notification preferences; approval-gated idempotent integrations.
 
 **Evidence:** None yet.
 

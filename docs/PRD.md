@@ -18,7 +18,7 @@ This document separates the long-term product vision from the first deliverable.
 | Market intelligence | Deterministic work-policy, seniority, company, role-group, and skill breakdowns with sample size, observation windows, and links to matching jobs. Select multiple breakdowns to compare charts or tables. Advanced Stats shows packed bubbles, co-occurrence, a categorized skill treemap, a role-by-skill heatmap, and a role radar with a temporary, page-local candidate skill set. Skill counts use titles and available Jobicy descriptions. Heatmap and radar group related titles and disclose how many listings had usable descriptions. Charts link to matching jobs. Seniority uses explicit title markers when the provider value is missing or unknown, and ambiguous title ranges stay unknown. Published pay shows coverage and source mix by currency and pay period, with median and range of published minimums for groups of at least five jobs. Each group links to its jobs. Provider coverage shows health, freshness, retry timing when available, and missing fields. | Additional trends, comparisons, and charts follow the roadmap and evidence requirements. |
 | Company watchlist | Save companies from job details, reopen their current listings, and remove saved companies. The list persists in the current browser. | Refresh controls and notifications follow the roadmap. |
 | Dashboard | Separate Jobs, Market, and Watchlist pages, responsive layouts, and a light/dark setting. Drill-down filters are shareable through the URL. | Broader layout improvements can follow future UI/UX reviews. |
-| Candidate and career intelligence | Fictional CV preview with reviewable skill evidence and local, editable drafts. Current jobs rank by tracked description skill overlap, with optional work setup, target seniority, and experience relevance to break ties. Candidates can filter by provider-listed applicant location and exact employment type; unknown employment types are excluded when a type is selected. Seniority explanations distinguish provider values from job-title inference. Match results show required and preferred skill mentions when a Jobicy listing supplies clear section headings. Candidates can compare up to three role groups using healthy current listings, distinct-job skill counts, explicit required/preferred evidence counts, and attributed examples. Career comparisons are market-wide and do not yet apply candidate preferences. | **Phase 5:** Local CV import, editable evidence-grounded profiles, explainable matching, skill gaps, career planning, and one- and two-year skill-investment scenarios. |
+| Candidate and career intelligence | Fictional CV preview with reviewable skill evidence and local, editable drafts. Current jobs rank an optional target role group first, then tracked description skill overlap, with optional work setup, target seniority, and experience relevance to break ties. Other roles remain eligible within the result limit. Candidates can filter by provider-listed applicant location and exact employment type; unknown employment types are excluded when a type is selected. Seniority explanations distinguish provider values from job-title inference. Match results show required and preferred skill mentions when a Jobicy listing supplies clear section headings. Candidates can compare up to three role groups using healthy current listings, distinct-job skill counts, explicit required/preferred evidence counts, and attributed examples. The skill-investment MVP compares baseline and one or more proposed role-gap skills together against current listings with exact distinct-job counts and attributed examples; it does not save profile changes or forecast outcomes. Career comparisons are market-wide; the simulator applies selected target roles and strict eligibility/employment filters. | **Phase 5:** Local CV import, editable evidence-grounded profiles, explainable matching, skill gaps, career planning, and evidence-based skill exploration; historical trends are planned when comparable, permitted data is available. |
 | AI assistance | Planned. | **Phase 6:** A capability-aware LLM gateway, local Ollama by default, opt-in eligible OpenRouter fallback, grounded assistance, bounded LangGraph workflows, and evaluations. |
 | Applications and automation | Planned. | **Phase 7:** Saved jobs, application tracking, evidence-grounded drafts, version-controlled automations, alerts, and approval-gated external actions. |
 
@@ -42,8 +42,10 @@ Long-term journeys:
 2. Explore trends with visible coverage, freshness, and missing-data caveats.
 3. Import a CV locally and review the extracted profile before accepting it.
 4. See an evidence-grounded match explanation and skill gaps.
-5. Simulate adding skills and recompute matches across complete job requirements.
-6. Estimate the 1-year and 2-year career value of learning a specific skill.
+5. Compare current matches after adding proposed skills, with evidence and
+   coverage limits.
+6. Explore skills and historical trends when comparable, permitted data is
+   available, without presenting them as forecasts.
 7. Track applications and approve any external communication.
 
 ## 4. Goals
@@ -131,32 +133,23 @@ These requirements describe the intended capabilities as each area matures. The 
 
 Employer intelligence is planned only from permitted sources. Initial scope is company hiring activity and evidence-grounded research from CareerSignal's own dataset. Ratings, employee-review analysis, work-life balance, culture, interview experiences, and third-party compensation estimates require an explicitly approved source before they can be activated; CareerSignal will not synthesize an opaque employer-reputation score.
 
-### Skill investment simulation
+### Evidence-based skill exploration
 
-CareerSignal will let a candidate ask a counterfactual question such as: “If I learn Ruttle, a hypothetical emerging programming language, how might my market position change one and two years from today?” The simulation compares the candidate's reviewed baseline profile with an otherwise identical profile containing the proposed skill. It evaluates incremental value rather than assigning a universal value to the skill.
+Help candidates explore a skill using current, attributed job evidence. The existing
+comparison shows how adding selected skills changes matches in the current dataset;
+it does not predict future outcomes. Show the number of distinct listings, role and
+geographic coverage where available, required/preferred distinctions, related skills,
+source links, freshness, and description coverage. If evidence is insufficient, say so.
 
-The result should include:
+Historical trends are a future enhancement where comparable data and provider terms
+permit them. Show dates, coverage, methodology and gaps, and explain that past demand
+is not a guarantee of future demand or personal benefit. External population-level
+statistics must be identified separately from CareerSignal job and skill counts.
 
-- Change in addressable vacancies and explainable match scores.
-- Current demand level, demand growth, geographic distribution, work-policy distribution, and employer concentration for the skill.
-- Salary uplift only when sufficiently complete and comparable salary evidence exists; otherwise it must say that no defensible salary estimate is available.
-- Skill adjacency: how well the proposed skill complements the candidate's existing skills, target roles, seniority, and location constraints.
-- Estimated learning effort supplied or approved by the user, so benefit can be compared with time and opportunity cost.
-- One-year and two-year low/base/high scenarios, confidence level, sample size, source mix, data freshness, and the assumptions that drive each scenario.
-- A plain-language explanation of why the estimate changes, which evidence supports it, and which evidence is missing.
-
-Future functional requirements:
-
-- `FR-SIM-1` Accept a reviewed candidate profile, one proposed skill, an as-of date, target markets/roles, and optional learning-time assumptions.
-- `FR-SIM-2` Compute baseline and counterfactual opportunity sets using the same dataset snapshot, filters, and matching model so the isolated difference is the proposed skill.
-- `FR-SIM-3` Produce separate one-year and two-year scenario ranges rather than a single guaranteed prediction.
-- `FR-SIM-4` Base projections on deterministic, versioned time-series features and documented statistical models. An LLM may explain results but must not invent demand, salary, probability, or forecast values.
-- `FR-SIM-5` Handle emerging-skill cold starts explicitly. When direct history is insufficient, use clearly labelled proxy evidence such as related technologies, ecosystem growth, and adoption signals; never present a proxy forecast as observed job demand.
-- `FR-SIM-6` Suppress or downgrade forecasts when coverage gaps, provider outages, small samples, employer concentration, taxonomy ambiguity, or salary missingness make the result unreliable.
-- `FR-SIM-7` Backtest forecast methods on historical snapshots and report calibration/error by horizon, skill maturity, geography, and role family before presenting forecasts as decision support.
-- `FR-SIM-8` Preserve the simulation inputs, dataset snapshot, feature/model versions, assumptions, and evidence so the result is reproducible and can later be compared with actual outcomes.
-
-This feature is decision support, not a promise of employment, compensation, or future demand. “Candidate value” must be expressed as specific measurable outcomes and uncertainty—not as a single opaque human-worth score.
+One- and two-year forecasts are no longer a product requirement or Phase 5 exit gate.
+The offline experiment in [ADR 0019](adr/0019-experimental-skill-scenarios.md)
+remains research only; it is not exposed to users. AI may explain verified evidence
+in a later phase but must not invent facts or guarantee employment or salary.
 
 ### Inference availability policy
 
@@ -191,7 +184,7 @@ Targets for real-world deduplication must be set only after a labeled evaluation
 | Skill taxonomy becomes a hidden project | Delays value and creates false precision | Start with versioned aliases and unknowns; evaluate before ontology expansion |
 | Local models are weak or unavailable | Unreliable enrichment | Non-AI core, validated outputs, opt-in enrichment, deterministic fallbacks |
 | Sample bias is mistaken for market truth | Misleading decisions | Always show source mix, time window, coverage, missingness, and sample size |
-| Emerging-skill forecasts create false certainty | Candidate invests time based on weak or fashionable signals | Scenario ranges, cold-start labels, minimum evidence thresholds, backtesting, concentration metrics, and reproducible assumptions |
+| Emerging-skill forecasts create false certainty | Candidate invests time based on weak or fashionable signals | Evidence coverage, source attribution, small-sample warnings, and no predictive claims |
 
 ## 10. Implementation approval and data policies
 

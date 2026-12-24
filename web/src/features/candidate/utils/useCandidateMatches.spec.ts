@@ -5,13 +5,26 @@ import type { CandidateWorkPolicy } from '@/features/candidate/types/workPolicy'
 import { useCandidateMatches } from '@/features/candidate/utils/useCandidateMatches'
 
 describe('useCandidateMatches', () => {
+  it('should send the selected target role and invalidate results when it changes', async () => {
+    const targetRole = ref('family:data-engineer')
+    const fetchMatches = vi.fn().mockResolvedValue({ matches: [] })
+    const matching = useCandidateMatches(
+      ref(['Python']), ref(''), ref(''), ref(''), ref(null), ref(''), fetchMatches, targetRole,
+    )
+
+    await matching.findMatches()
+    expect(fetchMatches).toHaveBeenCalledWith(['Python'], '', '', '', null, '', 'family:data-engineer')
+    expect(matching.matches.value).toEqual([])
+    targetRole.value = ''
+    expect(matching.matches.value).toBeUndefined()
+  })
   it('should hide previous results when the skill selection changes', async () => {
     const selection = ref(['Python'])
     const fetchMatches = vi.fn().mockResolvedValue({ matches: [] })
     const matching = useCandidateMatches(selection, ref(''), ref(''), ref(''), ref(null), ref(''), fetchMatches)
 
     await matching.findMatches()
-    expect(fetchMatches).toHaveBeenCalledWith(['Python'], '', '', '', null, '')
+    expect(fetchMatches).toHaveBeenCalledWith(['Python'], '', '', '', null, '', '')
     expect(matching.matches.value).toEqual([])
 
     selection.value.push('SQL')
@@ -38,7 +51,7 @@ describe('useCandidateMatches', () => {
     const matching = useCandidateMatches(ref(['Python']), preference, ref(''), ref(''), ref(null), ref(''), fetchMatches)
 
     await matching.findMatches()
-    expect(fetchMatches).toHaveBeenCalledWith(['Python'], 'remote', '', '', null, '')
+    expect(fetchMatches).toHaveBeenCalledWith(['Python'], 'remote', '', '', null, '', '')
     expect(matching.matches.value).toEqual([])
 
     preference.value = 'hybrid'
@@ -51,7 +64,7 @@ describe('useCandidateMatches', () => {
     const matching = useCandidateMatches(ref(['Python']), ref(''), target, ref(''), ref(null), ref(''), fetchMatches)
 
     await matching.findMatches()
-    expect(fetchMatches).toHaveBeenCalledWith(['Python'], '', 'senior', '', null, '')
+    expect(fetchMatches).toHaveBeenCalledWith(['Python'], '', 'senior', '', null, '', '')
     expect(matching.matches.value).toEqual([])
 
     target.value = ''
@@ -64,7 +77,7 @@ describe('useCandidateMatches', () => {
     const matching = useCandidateMatches(ref(['Python']), ref(''), ref(''), location, ref(null), ref(''), fetchMatches)
 
     await matching.findMatches()
-    expect(fetchMatches).toHaveBeenCalledWith(['Python'], '', '', 'Greece', null, '')
+    expect(fetchMatches).toHaveBeenCalledWith(['Python'], '', '', 'Greece', null, '', '')
     expect(matching.matches.value).toEqual([])
 
     location.value = 'Germany'
@@ -80,7 +93,7 @@ describe('useCandidateMatches', () => {
     )
 
     await matching.findMatches()
-    expect(fetchMatches).toHaveBeenCalledWith(['Python'], '', '', '', 6, 'contract')
+    expect(fetchMatches).toHaveBeenCalledWith(['Python'], '', '', '', 6, 'contract', '')
     expect(matching.matches.value).toEqual([])
 
     experience.value = 8

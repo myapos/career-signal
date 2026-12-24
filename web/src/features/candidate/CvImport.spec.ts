@@ -37,7 +37,21 @@ describe('CvImport', () => {
       expect(fetch.mock.calls[0][1].body).toBe(file)
       expect(skills.value).toEqual(initial)
       expect(Array.from(root.querySelectorAll('strong'), node => node.textContent)).toEqual(['Docker', 'Python'])
-      const button = Array.from(root.querySelectorAll('button')).find(item => item.textContent === action)!
+      const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('.import-actions button'))
+      expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual([
+        'Add selected skills', 'Add all skills', 'Dismiss',
+      ])
+      expect(buttons[0]!.disabled).toBe(true)
+      expect(buttons[1]!.disabled).toBe(false)
+      expect(buttons[0]!.querySelector('svg.lucide-plus')).toBeTruthy()
+      expect(buttons[1]!.querySelector('svg.lucide-list-plus')).toBeTruthy()
+      for (const button of buttons) {
+        expect(button.classList.contains('plain')).toBe(true)
+        expect(button.querySelector('svg[aria-hidden=true]')).toBeTruthy()
+        expect(button.textContent).toBe('')
+        expect(button.parentElement?.querySelector('.tooltip')?.textContent?.trim()).toBe(button.getAttribute('aria-label'))
+      }
+      const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${action}"]`)!
       if (action === 'Add selected skills') {
         root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click()
       }
@@ -80,6 +94,31 @@ describe('CvImport', () => {
       expect(alert?.textContent).toContain('file is too large')
       expect(alert?.querySelector('svg[aria-hidden=true]')).toBeTruthy()
       expect(fetch).not.toHaveBeenCalled()
+      root.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')!.click()
+      await vi.waitFor(() => expect(root.querySelector('[role=alert]')).toBeNull())
+    } finally {
+      app.unmount()
+      root.remove()
+    }
+  })
+
+  it('should cancel a pending CV import using the icon action', async () => {
+    const fetch = vi.fn().mockImplementation(() => new Promise(() => {}))
+    vi.stubGlobal('fetch', fetch)
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(() => h(CvImport, {
+      token: 'token', modelValue: [], 'onUpdate:modelValue': () => {},
+    }))
+    app.mount(root)
+    try {
+      const input = root.querySelector<HTMLInputElement>('input[type=file]')!
+      Object.defineProperty(input, 'files', { value: [new File(['demo'], 'demo.pdf')] })
+      input.dispatchEvent(new Event('change'))
+      await vi.waitFor(() => expect(root.querySelector('button[aria-label="Cancel"]')).toBeTruthy())
+      root.querySelector<HTMLButtonElement>('button[aria-label="Cancel"]')!.click()
+      await vi.waitFor(() => expect(root.querySelector('[role=status]')).toBeNull())
+      expect(fetch.mock.calls[0][1].signal.aborted).toBe(true)
     } finally {
       app.unmount()
       root.remove()

@@ -74,7 +74,7 @@ const { tooltipOpen, dismissed, toggleTooltip, dismissTooltip, closeOnBlur } =
 .icon-button.job-link :deep(svg) {
   align-self: center;
 }
-.icon-button:not(:disabled, .job-link):hover {
+.icon-button:not(:disabled, .job-link, .plain):hover {
   box-shadow: inset 0 0 0 1px currentColor;
 }
 .icon-button :deep(svg) {
