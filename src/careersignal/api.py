@@ -296,6 +296,15 @@ class CandidateCareerGuidanceRequest(BaseModel):
         min_length=1, max_length=3
     )
 
+    @field_validator("roles")
+    @classmethod
+    def reject_null_role_characters(cls, roles: list[str]) -> list[str]:
+        if any("\x00" in role for role in roles):
+            raise ValueError(
+                "Candidate roles must not contain null characters."
+            )
+        return roles
+
 
 class CandidateProfileData(BaseModel):
     """Structured, locally persisted candidate profile fields."""
