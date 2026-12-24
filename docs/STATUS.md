@@ -23,6 +23,7 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 - **Next phase:** Phase 6 — Agentic workflows and evaluation
 - **Last updated:** 2026-12-24
 - **Next gate:** Diagnose the Phase 5 CI PDF preview failure; then verify Phase 6 workflow recovery, model-free operation and approval controls.
+- **Local development:** [Concurrent startup](../scripts/start-dev.sh) and [database recovery guidance](../README.md#returning-to-an-existing-database) added; [launcher tests](../tests/test_start_dev.py) cover project selection, shutdown, and startup failures.
 
 ## Phase summary
 
