@@ -98,7 +98,7 @@ Stop the running API with Ctrl+C. Restart it after every change to `.env`.
 
 ```sh
 uv sync --locked --python 3.12 --extra dev
-uv run --env-file .env --no-sync uvicorn careersignal.api:app --host 127.0.0.1 --reload --reload-dir src
+uv run --env-file .env --no-sync uvicorn careersignal.api:app --host 127.0.0.1 --reload --reload-dir src --no-access-log
 ```
 
 In a second terminal, start the [Vue dashboard](../README.md#vue-dashboard)
