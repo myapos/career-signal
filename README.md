@@ -4,6 +4,101 @@ CareerSignal is a local-first, open-source career and job-market intelligence pl
 
 **Under active development.** Market intelligence is complete; candidate profiles and matching are in progress.
 
+## Quick start
+
+From the repository root, install Docker Compose, [uv](https://docs.astral.sh/uv/getting-started/installation/),
+Python 3.12, and Node.js 22.12 or newer. For a new database, complete the
+[local database setup](#local-database) first, including `.env`, migrations,
+and application-role provisioning. Existing installations must keep using
+their original Compose project and database credentials.
+
+Install the Python and web dependencies once, or after their lockfiles change:
+
+```sh
+uv sync --locked --python 3.12 --extra dev
+npm --prefix web ci
+```
+
+Start the database, API, and web development server concurrently:
+
+```sh
+./scripts/start-dev.sh
+```
+
+This uses Docker Compose's normal project selection. If your data is in a
+different project, pass its name explicitly, for example:
+
+```sh
+./scripts/start-dev.sh careersignal-smoke
+```
+
+Ensure `CAREERSIGNAL_DATABASE_URL` in `.env` points to the selected project's
+database. The launcher checks database readiness but does not migrate, seed,
+provision roles, or directly start a provider sync. The API and web server may
+briefly start before the database is ready. Stop existing API or web development
+servers using ports 8000 or 5173 before running the launcher. Open
+[Jobs](http://127.0.0.1:5173/),
+[API docs](http://127.0.0.1:8000/docs), or
+[Studio](http://127.0.0.1:55300/). Opening Jobs or Market triggers the
+dashboard's first provider refresh for that API process; an enabled refresh
+schedule can also start syncs.
+
+Press Ctrl+C to stop the API and web server; Docker services keep running. To
+stop those services too, run `docker compose stop` (or
+`docker compose -p careersignal-smoke stop` for that example project).
+See [individual services](#starting-and-stopping-individual-services) to run
+or stop each component separately.
+
+### Starting and stopping individual services
+
+Run these commands from the repository root, after completing the setup above.
+The Docker examples use `careersignal-smoke` as a project name. If you use
+another project, substitute its name; for the default Compose project, omit
+`-p careersignal-smoke`. Keep the same project and database credentials when
+returning to existing data.
+
+**Database:**
+
+```sh
+docker compose -p careersignal-smoke up -d db
+docker compose -p careersignal-smoke stop db
+```
+
+Stopping the database leaves its volume intact, but database-backed API
+requests and Studio will not work until it is running again.
+
+**Studio:**
+
+```sh
+docker compose -p careersignal-smoke up -d studio
+docker compose -p careersignal-smoke stop studio
+```
+
+Starting Studio also starts its `meta` and `db` dependencies if needed.
+Stopping Studio leaves those services running. To control the metadata service
+separately, use `docker compose -p careersignal-smoke up -d meta` or
+`docker compose -p careersignal-smoke stop meta`; Studio needs it to work.
+Check container status with `docker compose -p careersignal-smoke ps`.
+
+**API:** With the database running and `CAREERSIGNAL_DATABASE_URL` set in
+`.env`, start the API in its own terminal:
+
+```sh
+uv run --env-file .env --no-sync uvicorn careersignal.api:app --host 127.0.0.1 --reload --reload-dir src
+```
+
+Press Ctrl+C in that terminal to stop it.
+
+**Web:** With the API running, start the web server in another terminal:
+
+```sh
+npm --prefix web run dev
+```
+
+Press Ctrl+C in that terminal to stop it. When using the combined
+`start-dev.sh` launcher instead, Ctrl+C stops both the API and web server,
+while the Docker services continue running.
+
 ## Local CV import
 
 On the private Linux installation, [configure Google sign-in](docs/google-sign-in.md).
@@ -30,6 +125,34 @@ docker compose run --rm -T --entrypoint sh migrate /work/provision_app.sh
 ```
 
 Open Studio at http://127.0.0.1:55300. PostgreSQL listens on localhost port 55432 by default. Studio and the migration service use the local `postgres` administrator. Set `CAREERSIGNAL_DATABASE_URL` and `CAREERSIGNAL_TEST_DATABASE_URL` to use the restricted `careersignal_app` role, for example `postgresql://careersignal_app:<app-password>@127.0.0.1:55432/postgres`. Use the value you configured in `.env`. Migrations and fictional seed data can be applied again to the same database. Stop the services with `docker compose down` to keep the database volume.
+
+### Returning to an existing database
+
+Closing the laptop may stop the containers; it does not by itself require a
+migration or remove a Docker volume. From the repository root, start the **same
+Compose project** as before. Compose project names select separate database
+volumes, even when they use the same local ports. `docker compose ls --all`
+and `docker volume ls` can help identify previous projects and volumes. For
+example, use `docker compose -p careersignal-smoke up -d db meta studio` for
+the `careersignal-smoke` project. Stop any other project using those ports
+first; don't delete its volume. In Studio, select the `careersignal` schema to
+view application tables.
+
+If Studio appears empty or the API returns 503, check the selected project,
+the database URL and credentials in `.env`, and readiness:
+
+```sh
+uv run --env-file .env --no-sync python -m careersignal db-health
+```
+
+`ready` confirms connectivity and the schema checks; `database_check_failed`
+can indicate a connection or authentication problem. If the schema is
+outdated, apply migrations to the selected project with
+`docker compose -p PROJECT run --rm migrate` (omit `-p PROJECT` for the
+default project). Run app-role provisioning for a newly initialized database
+as shown above. Migrations and the fictional seed cannot restore previously
+collected data from a deleted volume. Avoid `docker compose down -v` and
+Docker volume pruning when preserving data.
 
 ## Python development
 
@@ -115,13 +238,8 @@ For cross-provider matching, verify the identity on the employer's official site
 
 ### Market read API
 
-With the local database running and `CAREERSIGNAL_DATABASE_URL` set in
-`.env`, start the local FastAPI server:
-
-```bash
-uv sync --locked --python 3.12 --extra dev
-uv run --env-file .env --no-sync uvicorn careersignal.api:app --host 127.0.0.1 --reload --reload-dir src
-```
+Follow the [individual API instructions](#starting-and-stopping-individual-services)
+to start or stop the local FastAPI server.
 
 Open [the interactive API docs](http://127.0.0.1:8000/docs). The read API exposes
 paged canonical jobs, job details with source evidence, provider status, and a
@@ -138,12 +256,9 @@ profile in PostgreSQL. You can try the fictional sample without configuring Goog
 
 ### Vue dashboard
 
-With the API running, use Node.js 22.12 or newer:
-
-```bash
-npm --prefix web ci
-npm --prefix web run dev
-```
+With Node.js 22.12 or newer and the web dependencies installed, follow the
+[individual web instructions](#starting-and-stopping-individual-services) to
+start or stop the Vue server.
 
 Open [Jobs](http://127.0.0.1:5173/) to browse listings or [Market](http://127.0.0.1:5173/market) for breakdowns and provider coverage. The development server proxies
 API calls to port 8000. Run `npm --prefix web run tsc` to check TypeScript and
@@ -175,8 +290,9 @@ Jobicy. The charts use extracted skill labels and display the number of
 listings with usable descriptions for each role.
 
 If provider status loads but jobs or market counts report an outdated schema,
-run `docker compose run --rm migrate` with the same database configuration used
-by the API. This applies pending migrations to the existing database volume.
+run `docker compose run --rm migrate` with the same Compose project used by
+the API (add `-p PROJECT` before `run` for a named project). This applies
+pending migrations to that project's existing database volume.
 If providers show zero observations after the API loads successfully, publish
 a snapshot using the [provider ingestion command](#on-demand-provider-ingestion).
 Then link the current observations to canonical jobs before refreshing the
