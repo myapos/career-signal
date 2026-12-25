@@ -1,12 +1,64 @@
 [
   {
+    "id": "generic-software-engineering-is-not-frontend",
+    "questions": [
+      "How many remote jobs exist for USA for Python developers and software engineers?"
+    ],
+    "expected": {
+      "query": "",
+      "role_search": true,
+      "skill": "Python",
+      "location": "",
+      "role_family": "",
+      "eligibility": "USA",
+      "work_policy": "remote",
+      "unsupported": []
+    }
+  },
+  {
+    "id": "react-role-alternatives-after-unrelated-search",
+    "questions": [
+      "Find remote frontend engineering jobs in Sweden.",
+      "How many remote jobs exist for USA for React developers and software engineers?"
+    ],
+    "expected": {
+      "query": "",
+      "role_search": true,
+      "skill": "React",
+      "location": "",
+      "role_family": "",
+      "eligibility": "USA",
+      "work_policy": "remote",
+      "unsupported": []
+    }
+  },
+  {
+    "id": "sweden-react-role-count",
+    "questions": [
+      "Find me jobs in Brussels remotely.",
+      "Find me jobs in Germany remotely.",
+      "How many remote jobs exist for Sweden for React developers and software engineers?"
+    ],
+    "expected": {
+      "query": "",
+      "role_search": true,
+      "skill": "React",
+      "location": "",
+      "role_family": "",
+      "eligibility": "Sweden",
+      "work_policy": "remote",
+      "unsupported": []
+    }
+  },
+  {
     "id": "frontend-engineering",
     "questions": ["Find remote frontend engineering jobs."],
     "expected": {
       "query": "",
+      "role_search": true,
       "skill": "",
       "location": "",
-      "role_family": "family:frontend-engineer",
+      "role_family": "",
       "eligibility": "",
       "work_policy": "remote",
       "unsupported": []
@@ -15,10 +67,11 @@
   {
     "id": "separate-job-market-and-applicant-country",
     "questions": [
-      "Find remote Python jobs in France. Can I work from Greece? Explain your decisions."
+      "Find remote Python jobs for employers based in France. Can I work from Greece? Explain your decisions."
     ],
     "expected": {
       "query": "",
+      "role_search": false,
       "skill": "Python",
       "location": "",
       "role_family": "",
@@ -32,6 +85,7 @@
     "questions": ["Find remote Python jobs in Spain."],
     "expected": {
       "query": "",
+      "role_search": false,
       "skill": "Python",
       "location": "",
       "role_family": "",
@@ -43,10 +97,11 @@
   {
     "id": "remote-work-from-one-country-for-employer-in-another",
     "questions": [
-      "I want to work from Greece to Spain. Find remote jobs."
+      "I want to work remotely from Greece for an employer based in Spain. Find jobs."
     ],
     "expected": {
       "query": "",
+      "role_search": false,
       "skill": "",
       "location": "",
       "role_family": "",
@@ -62,6 +117,7 @@
     ],
     "expected": {
       "query": "",
+      "role_search": false,
       "skill": "Python",
       "location": "",
       "role_family": "",
@@ -77,6 +133,7 @@
     ],
     "expected": {
       "query": "",
+      "role_search": false,
       "skill": "Python",
       "location": "",
       "role_family": "",
@@ -93,6 +150,7 @@
     ],
     "expected": {
       "query": "",
+      "role_search": false,
       "skill": "Python",
       "location": "France",
       "role_family": "",

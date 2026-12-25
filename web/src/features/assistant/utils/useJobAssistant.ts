@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { postJson } from '@/api/client'
+import { ApiError, postJson } from '@/api/client'
 
 export interface AssistantJob {
   id: string
@@ -16,6 +16,8 @@ export interface AssistantJob {
 interface SearchResponse {
   filters: {
     query: string
+    role_search: boolean
+    title_terms: string[]
     skill: string
     location: string
     role_family: string
@@ -24,9 +26,15 @@ interface SearchResponse {
     unsupported: string[]
   }
   jobs: AssistantJob[]
+  role_matching: {
+    candidate_count: number
+    selected_titles: string[]
+    models: { provider: string; model: string; fallback_reason: string | null; cached: boolean }[]
+  } | null
   total: number
   provider: string
   model: string
+  planning_cached: boolean
   fallback_reason?: string | null
 }
 
@@ -41,6 +49,7 @@ export function useJobAssistant() {
   const consent = ref(false)
   const busy = ref(false)
   const error = ref('')
+  const retryAvailable = ref(false)
   const turns = ref<AssistantTurn[]>([])
   let historyIndex: number | null = null
   let historyDraft = ''
@@ -96,6 +105,7 @@ export function useJobAssistant() {
     if (!text || text.length > 500 || !consent.value || busy.value) return
     busy.value = true
     error.value = ''
+    retryAvailable.value = false
     try {
       const seen = new Set<string>()
       const questions = [...turns.value.map((turn) => turn.question), text]
@@ -111,6 +121,7 @@ export function useJobAssistant() {
       const result = await postJson<SearchResponse>('/assistant/search', {
         questions,
         cloud_approved: true,
+        title_cloud_approved: true,
       }, { 'Idempotency-Key': crypto.randomUUID() })
       turns.value.push({ question: text, result })
       question.value = ''
@@ -118,6 +129,11 @@ export function useJobAssistant() {
       historyDraft = ''
     } catch (reason) {
       error.value = reason instanceof Error ? reason.message : 'Search failed. Please try again.'
+      retryAvailable.value = reason instanceof TypeError ||
+        (reason instanceof ApiError && (
+          reason.status >= 500 ||
+          (reason.status === 409 && reason.message === 'Job titles changed during matching; try again.')
+        ))
     } finally {
       busy.value = false
     }
@@ -127,6 +143,7 @@ export function useJobAssistant() {
     turns.value = []
     question.value = ''
     error.value = ''
+    retryAvailable.value = false
     historyIndex = null
     historyDraft = ''
   }
@@ -137,6 +154,7 @@ export function useJobAssistant() {
     consent,
     busy,
     error,
+    retryAvailable,
     turns,
     navigateHistory,
     onHistoryKeydown,

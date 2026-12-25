@@ -1,13 +1,14 @@
 # 0015 — Derive career path guidance from current job evidence
 
-**Status:** Accepted for Phase 5
+**Status:** Accepted for Phase 5; source inclusion amended by [ADR 0025](0025-degraded-source-career-evidence.md)
 
 Compare up to three role groups using the existing deterministic title
-normalization. Select one current source per canonical job, preferring healthy
-sources and then the newest source with usable description skill evidence.
-Build each role's skill profile from healthy selected sources and report its
-job sample and description coverage alongside distinct-job counts for each
-skill.
+normalization. Select one source per canonical job, preferring healthy sources and then the
+newest source with usable description skill evidence. Healthy sources remain
+preferred; a last-successful source retained while its provider is degraded may
+contribute when no healthy source is selected for that canonical job. Report
+the role sample, description coverage, and degraded-source count alongside
+distinct-job counts for each skill. See ADR 0025 for the disclosure contract.
 
 Count a skill as required or preferred only when the listing contains that
 skill under an explicitly recognized section. Keep unclassified mentions

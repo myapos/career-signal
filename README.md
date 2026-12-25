@@ -104,8 +104,9 @@ while the Docker services continue running.
 Configure Cloudflare Workers AI or OpenRouter in the ignored `.env`, then
 restart the API. Open the **Job assistant** in the bottom corner. Check the
 cloud AI consent box to send
-each submitted question and up to four previous questions to configured cloud
-providers for interpretation. CareerSignal may route a request to another
+each submitted question, up to four previous questions, and candidate stored
+job titles to configured cloud providers for interpretation. Titles may contain
+identifying information. CareerSignal may route a request to another
 configured provider when needed; the provider and model used appear with the
 results. Consent remains checked until you uncheck it or leave the page; it is
 not saved. Do not enter CV content, contact details, or other personal
@@ -116,29 +117,144 @@ insert a new line. Use the Up and Down arrows to browse previous questions;
 Down returns to your unsent draft. In multiline text, history navigation starts
 at the first or last line.
 
-Only the question context and filter schema go to the model. Stored job records
-remain in CareerSignal; after validating the model's structured filters, the
-API applies them locally using deterministic database queries.
+The model first proposes filters from the question context. For a role search,
+the API sends only candidate job titles (not other job fields) in batches for
+cloud matching. The API validates selected identifiers and applies exact
+selected-title filters locally. Candidate profiles and CVs are not sent.
+Up to 200 distinct titles are processed, normally in one batch; unusually long
+titles may require more batches. Broader role searches return an error asking
+for narrower filters rather than an incomplete count. Validated filter plans
+and title selections are cached separately in API process memory for up to
+15 minutes. Filter plans require identical question context and provider
+configuration; title selections also require an identical title batch. The UI
+marks cached interpretations and selections with their original attribution.
+The API still checks consent and queries current job data on every search.
+Restarting the API clears both caches; clearing the conversation does not.
+Cache keys are keyed digests. Plan entries contain validated filters, which can
+include text derived from questions; title entries contain identifiers and
+attribution, not title text. Expired entries cannot be reused and are removed
+on later cache activity. Larger batches can affect model accuracy and consume
+more tokens per request.
+
+### Search order
+
+The backend implementation is organized as named stages in
+[`assistant_search.py`](src/careersignal/assistant_search.py); the API route
+handles request checks and maps stage errors to HTTP responses.
+
+1. **Check the request.** The API requires cloud consent, a permitted origin,
+   and a new idempotency key.
+2. **Interpret the question.** The API reuses an eligible filter plan or asks
+   the model to propose filters and whether the question requests a role
+   (`role_search`). The API validates the proposal.
+3. **Find and select titles, if needed.** For a role search with title consent,
+   the API retrieves distinct candidate titles using the non-role filters.
+   For each batch it reuses a matching cached selection or asks the model to
+   select IDs from that batch. The API validates the IDs. No candidate titles
+   means no title-matching model call. Without role intent, this step is
+   skipped.
+4. **Query current jobs.** For a role search, the API combines selected
+   titles and rechecks that the candidates have not changed. It then counts
+   and fetches current jobs using the selected titles and other filters. A
+   changed candidate list causes a retry error rather than a partial result.
+5. **Return one response.** The frontend receives the filters, selected titles,
+   model attribution, current count, and up to ten matching listings.
+
+Role intent is determined by the model, not a fixed keyword rule. For example:
+
+| Question | Likely role search? | Interpretation |
+|---|---|---|
+| "Find React developer jobs in Sweden" | Yes | A specific role is requested. |
+| "Show remote product manager jobs" | Yes | A specific role is requested. |
+| "Show remote jobs in Sweden" | No | The request has no specific role. |
+| "Find jobs at Acme" | No | The request names a company, not a role. |
+
+These are illustrative, not guaranteed model outputs. Country wording may be
+interpreted as listing location or applicant eligibility; check the displayed
+filters.
+
+### Cache example
+
+Suppose the validated filters for "Find remote React developer jobs in Sweden"
+produce this candidate batch, numbered within that batch:
+
+| ID | Candidate title |
+|---|---|
+| 0 | Product Manager |
+| 1 | React Developer |
+| 2 | Senior Fullstack Engineer |
+
+The model might select IDs 1 and 2. The title-selection cache remembers those
+validated IDs and the model attribution for that exact question context,
+batch, and provider configuration. It does not cache the job listings or
+count. The choice is illustrative: AI selections can include or omit relevant
+titles.
+
+- **First search:** Both caches miss. The API requests a filter plan and, for
+  the candidate batch, a title selection; it then queries current jobs.
+- **Repeat within 15 minutes:** With the exact same question context, provider
+  configuration, and candidate batch, both caches can hit. No model call is
+  needed for those stages, but the API still queries current jobs and counts.
+- **A candidate title changes:** The filter-plan cache can still hit, while
+  each changed title batch misses and is classified again. Unchanged batches
+  can still hit.
+- **Question history changes:** Even if the latest question looks identical,
+  a different question context changes both cache keys. The UI sends up to five
+  recent distinct questions; it also sends a new idempotency key per search.
+
+Each cache entry expires 15 minutes after it is stored, and can be evicted
+earlier when its bounded cache is full. Restarting the API clears both.
+
+When multiple batches are needed, the API processes them one after another.
+Each model response contains IDs for that batch only; the API validates those
+IDs and appends the corresponding titles to one aggregate selected-title list.
+After every batch succeeds, it applies that full list as an exact local filter,
+counts and fetches the matching jobs, and returns one response to the frontend.
+The response includes the combined selected titles and one provider/model/cache
+attribution entry per batch. The frontend does not receive or display partial
+batch results. If a batch fails, the search fails rather than returning a
+partial count or listing set.
 
 ```mermaid
 flowchart LR
     User[Free-form question] --> UI[Vue assistant]
-    UI -->|Question context and consent| API[Local API]
-    API -->|Original text and filter schema| Gateway[LLM gateway]
+    subgraph LocalAPI["Local API process"]
+        API[API route]
+        Search[Search stages]
+        PlanCache[(Filter-plan cache<br/>15-minute TTL)]
+        TitleCache[(Title-selection cache<br/>15-minute TTL)]
+    end
+    UI -->|Question context and consent| API
+    API -->|Validated request| Search
+    Search -->|Look up context and configuration| PlanCache
+    PlanCache -->|Hit: validated filters and attribution| Search
+    Search -.->|Store validated filter plan| PlanCache
+    Search -->|Plan cache miss: question and filter schema| Gateway[LLM gateway]
     Gateway -->|Cloudflare when configured| CF[Cloudflare Workers AI]
     Gateway -->|If Cloudflare is not configured| OR[OpenRouter free model]
     CF -->|Tool result or error| Gateway
     Gateway -->|One backup for rate limit or missing tool call| OR
     OR -->|Tool result or error| Gateway
-    Gateway -->|Tool arguments and provider/model| API
-    API -->|Validated filters| DB[(Local PostgreSQL)]
-    DB -->|Matching listings and count| API
+    Gateway -->|Tool arguments and provider/model| Search
+    Search -->|Validated non-role filters| DB[(Local PostgreSQL)]
+    DB -->|Candidate job titles| Search
+    Search -->|Look up context, title batch and configuration| TitleCache
+    TitleCache -->|Hit: validated IDs and attribution| Search
+    Search -.->|Store validated title selection| TitleCache
+    Search -->|Title cache miss: consented candidate titles| Gateway
+    Gateway -->|Selected title IDs| Search
+    Search -->|Exact selected-title filters| DB
+    DB -->|Matching listings and count| Search
+    Search -->|Search result| API
     API -->|Applied filters, results, provider and model| UI
 ```
 
-The model interprets free-form questions into typed filters for title/company,
-skill, supported role families, listing location, applicant eligibility, and
-work policy. Listing location is the location recorded for a job;
+The model interprets free-form questions into typed filters for company,
+skill, role intent, listing location, applicant eligibility, and work policy.
+For role intent, it selects among candidate titles rather than relying on
+literal title variants. The assistant shows the selected titles and models;
+AI role matching may include or miss relevant titles. Other filters, including
+skill, apply to every selected title. Listing location is the location recorded for a job;
 applicant eligibility is an exact provider-reported region. Those constraints
 are independent, and broader regions or listings with unknown eligibility are
 excluded when eligibility is selected. Employer-country or target-market
@@ -151,7 +267,7 @@ job providers. Listings may be stale or incomplete. The assistant does not yet
 answer general market questions or search the web.
 
 The opt-in interpretation evaluation compares the configured model with
-synthetic natural-language cases, including role families, separate listing
+synthetic natural-language cases, including alternative titles, role families, separate listing
 and applicant countries, follow-ups, work policy, and unsupported criteria.
 With provider credentials configured, run
 `uv run --no-sync python scripts/evaluation/evaluate_assistant_interpretation.py --live`.
@@ -186,7 +302,11 @@ Provider, model, and any provider fallback are shown with the results.
 Requests fail safely if neither configured provider can serve the search;
 regular job search remains available. The API supports a dry run and requires
 a unique idempotency key; duplicate keys are rejected in memory for 15
-minutes within one API process.
+minutes within one API process. If a search fails because of a server/provider
+error, network failure, or titles changing during matching, the assistant
+keeps the question and offers an explicit **Retry search** action. It does not
+retry automatically; each attempt has a fresh idempotency key. Client errors
+such as invalid input or missing consent do not offer retry.
 
 ## Local CV import
 
@@ -407,6 +527,13 @@ interval that fits your provider quotas. The schedule starts after the first
 interval and skips ticks while a sync is running. Use `0` to disable the schedule.
 Keep the FastAPI instance private. Its refresh routes are for local operators.
 Recent batch progress and idempotency keys are held in the running FastAPI process. Published provider snapshots remain in PostgreSQL.
+
+Backend logs record refresh batch and provider run IDs, provider status, reason,
+observation count, retry time, and elapsed time. Match `provider_run` on a
+`refresh_provider_finished` event to `run` on a `provider_sync_error` event for
+a more specific, sanitized failure detail. Unexpected failures report the
+exception type and stage, not exception messages, URLs, credentials, or payloads.
+An unconfigured optional Jooble provider does not by itself make a refresh partial.
 
 For a dry run, send `POST /api/v1/refresh?dry_run=true` with a UUID
 `Idempotency-Key` header. It returns the provider plan without contacting

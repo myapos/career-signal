@@ -11,6 +11,7 @@ const {
   consent,
   busy,
   error,
+  retryAvailable,
   turns,
   onHistoryKeydown,
   search,
@@ -40,20 +41,26 @@ async function closePanel() {
         <h2 id="assistant-title">Job search assistant</h2>
         <button class="icon" type="button" aria-label="Close assistant" title="Close assistant" @click="closePanel"><X :size="20" /></button>
       </header>
-      <p class="notice">Your question and recent questions may be sent to a configured cloud AI provider to interpret your search. CareerSignal may use another provider when needed; the provider and model are shown with results. Don’t include your CV, contact details, or other personal information.</p>
+      <p class="notice">Your question, recent questions, and up to 200 stored job titles may be sent to configured cloud AI providers for interpretation. Job titles can contain identifying information. CareerSignal may use another provider when needed; the provider and model are shown with results. Don’t include your CV, contact details, or other personal information.</p>
       <div class="history" aria-live="polite" aria-relevant="additions">
         <p v-if="!turns.length">Try “Find remote Python jobs in France”. Results use the listings currently stored in CareerSignal.</p>
         <article v-for="(turn, index) in turns" :key="index" class="turn">
           <p><strong>You:</strong> {{ turn.question }}</p>
           <p><strong>Search filters:</strong>
-            <span v-if="turn.result.filters.query"> title/company: {{ turn.result.filters.query }};</span>
+            <span v-if="turn.result.filters.query"> company: {{ turn.result.filters.query }};</span>
+            <span v-if="turn.result.role_matching"> AI-selected job titles;</span>
             <span v-if="turn.result.filters.skill"> skill: {{ turn.result.filters.skill }};</span>
             <span v-if="turn.result.filters.location"> listing location: {{ turn.result.filters.location }};</span>
-            <span v-if="turn.result.filters.role_family"> role family: {{ turn.result.filters.role_family.replace('family:', '').replaceAll('-', ' ') }};</span>
             <span v-if="turn.result.filters.eligibility"> applicant eligibility: {{ turn.result.filters.eligibility }};</span>
             <span v-if="turn.result.filters.work_policy"> work policy: {{ turn.result.filters.work_policy }};</span>
-            <span v-if="![turn.result.filters.query, turn.result.filters.skill, turn.result.filters.location, turn.result.filters.role_family, turn.result.filters.eligibility, turn.result.filters.work_policy].some(Boolean)"> none</span>
+            <span v-if="![turn.result.filters.query, turn.result.role_matching, turn.result.filters.skill, turn.result.filters.location, turn.result.filters.eligibility, turn.result.filters.work_policy].some(Boolean)"> none</span>
           </p>
+          <details v-if="turn.result.role_matching">
+            <summary>AI-selected titles: {{ turn.result.role_matching.selected_titles.length }} of {{ turn.result.role_matching.candidate_count }} considered</summary>
+            <p>AI role matching may include or miss relevant titles. Only selected titles are counted.</p>
+            <ul><li v-for="title in turn.result.role_matching.selected_titles" :key="title">{{ title }}</li></ul>
+            <p v-for="(model, i) in turn.result.role_matching.models" :key="i">Title matching: {{ model.provider }} / {{ model.model }}<template v-if="model.cached"> · cached</template><template v-if="model.fallback_reason"> · {{ model.fallback_reason }}</template></p>
+          </details>
           <p v-if="turn.result.filters.location">Listing location refers to the location recorded for the job, not necessarily the employer's headquarters.</p>
           <p v-if="turn.result.filters.eligibility">Eligibility matches exact provider-reported regions. Broader regions and listings without eligibility information are excluded.</p>
           <p v-if="turn.result.filters.unsupported.length">Could not filter by: {{ turn.result.filters.unsupported.join(', ') }}.</p>
@@ -66,7 +73,7 @@ async function closePanel() {
               <small>{{ job.location_text || 'Location unspecified' }} · {{ job.work_policy || 'Work policy unspecified' }} · {{ job.display_provider_id }}<template v-if="job.observed_at"> · observed {{ date(job.observed_at) }}</template><template v-if="job.stale"> · stale</template></small>
             </li>
           </ul>
-          <small>Interpreted by {{ turn.result.provider }} / {{ turn.result.model }}. Results are from CareerSignal’s stored data.</small>
+          <small>Interpreted by {{ turn.result.provider }} / {{ turn.result.model }}<template v-if="turn.result.planning_cached"> · cached interpretation</template>. Results are from CareerSignal’s stored data.</small>
           <small v-if="turn.result.fallback_reason">{{ turn.result.fallback_reason }}</small>
         </article>
       </div>
@@ -74,8 +81,9 @@ async function closePanel() {
         <label for="assistant-question">Your job search question</label>
         <textarea id="assistant-question" ref="input" v-model="question" maxlength="500" rows="2" :disabled="busy" aria-describedby="assistant-question-hint" @keydown.enter.exact.prevent="search" @keydown="onHistoryKeydown" />
         <small id="assistant-question-hint" class="keyboard-hint">Press Enter to search; use Shift+Enter for a new line. Use Up and Down to browse previous questions.</small>
-        <label class="consent"><input v-model="consent" type="checkbox" :disabled="busy"> I agree to send each search and recent questions to configured cloud AI providers for interpretation until I uncheck this or leave the page.</label>
+        <label class="consent"><input v-model="consent" type="checkbox" :disabled="busy"> I agree to send search questions, recent questions, and candidate job titles to configured cloud AI providers until I uncheck this or leave the page.</label>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <button v-if="retryAvailable" type="button" :disabled="busy || !consent" @click="search">Retry search</button>
         <p v-if="busy" role="status">Searching…</p>
         <div class="actions">
           <IconButton :icon="Search" label="Search jobs" type="submit" plain :disabled="busy || !consent || !question.trim()" />

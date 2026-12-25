@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 from pydantic import BaseModel
 
-from careersignal.api import AssistantSearchFilters
+from careersignal.assistant_search import AssistantSearchFilters
 from careersignal.llm_gateway import (
     CloudflareSettings,
     GenerationUnavailable,

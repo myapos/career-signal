@@ -1,0 +1,19 @@
+{"id":"sample-001","source":"provider-a","description":"<p>Build Python services</p>","expected_skills":["Python"]}
+{"id":"synthetic-001","source":"synthetic-2026-12-25","description":"<p>Build APIs with FastAPI and PostgreSQL, using SQLAlchemy for persistence.</p>","expected_skills":["FastAPI","PostgreSQL","SQLAlchemy"]}
+{"id":"synthetic-002","source":"synthetic-2026-12-25","description":"<p>Develop React.js interfaces with TypeScript, CSS Modules, and Next.js.</p>","expected_skills":["React","TypeScript","CSS","CSS Modules","Next.js"]}
+{"id":"synthetic-003","source":"synthetic-2026-12-25","description":"<p>Operate Kubernetes workloads provisioned with Terraform and Ansible.</p>","expected_skills":["Kubernetes","Terraform","Ansible"]}
+{"id":"synthetic-004","source":"synthetic-2026-12-25","description":"<p>Build data pipelines with Apache Airflow, dbt, Apache Kafka, and Snowflake.</p>","expected_skills":["Airflow","dbt","Kafka","Snowflake"]}
+{"id":"synthetic-005","source":"synthetic-2026-12-25","description":"<p>Create machine learning models with PyTorch, pandas, NumPy, and scikit-learn.</p>","expected_skills":["PyTorch","pandas","NumPy"]}
+{"id":"synthetic-006","source":"synthetic-2026-12-25","description":"<p>Maintain AngularJS applications and migrate components to Angular with RxJS.</p>","expected_skills":["Angular"]}
+{"id":"synthetic-007","source":"synthetic-2026-12-25","description":"<p>Deploy services on AWS and Azure; monitor them with Grafana and Prometheus.</p>","expected_skills":["AWS","Azure","Grafana","Prometheus"]}
+{"id":"synthetic-008","source":"synthetic-2026-12-25","description":"<p>Use Go programming to build backend services, with Redis and MongoDB.</p>","expected_skills":["Go","Redis","MongoDB"]}
+{"id":"synthetic-009","source":"synthetic-2026-12-25","description":"<p>Write R programming scripts for analytics and visualize results with Tableau.</p>","expected_skills":["R","Tableau"]}
+{"id":"synthetic-010","source":"synthetic-2026-12-25","description":"<p>Build .NET services and ASP.NET Core APIs; write tests with xUnit.</p>","expected_skills":[".NET","ASP.NET"]}
+{"id":"synthetic-011","source":"synthetic-2026-12-25","description":"<p>Improve accessibility and Core Web Vitals; test with Playwright and Cypress.</p>","expected_skills":["Accessibility","Core Web Vitals","Playwright","Cypress"]}
+{"id":"synthetic-012","source":"synthetic-2026-12-25","description":"<p>Experience with Java, Kotlin, and Spring Boot is useful.</p>","expected_skills":["Java","Kotlin","Spring Boot"]}
+{"id":"synthetic-013","source":"synthetic-2026-12-25","description":"<p>Use GitHub Actions and Jenkins for CI/CD on Linux systems.</p>","expected_skills":["GitHub Actions","Jenkins","CI/CD","Linux"]}
+{"id":"synthetic-014","source":"synthetic-2026-12-25","description":"<p>React to incidents quickly and go to market with a spring boot camp.</p>","expected_skills":[]}
+{"id":"synthetic-015","source":"synthetic-2026-12-25","description":"<p>Improve airflow in the office, discuss angular surfaces, and respond reactively.</p>","expected_skills":[]}
+{"id":"synthetic-016","source":"synthetic-2026-12-25","description":"<p>We value agile collaboration and technical writing; no specific software tools are required.</p>","expected_skills":["Agile","Technical writing"]}
+{"id":"synthetic-017","source":"synthetic-2026-12-25","description":"<h2>Requirements</h2><ul><li>Python and SQL</li><li>AWS or GCP</li><li>Docker is optional</li></ul><h2>Nice to haves</h2><ul><li>PyTorch</li></ul>","expected_skills":["Python","SQL","AWS","GCP","Docker","PyTorch"]}
+{"id":"synthetic-018","source":"synthetic-2026-12-25","description":"<p>Experience with RESTful APIs, GraphQL, and Node.js is preferred.</p>","expected_skills":["REST APIs","GraphQL","Node.js"]}

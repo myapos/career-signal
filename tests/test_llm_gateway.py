@@ -162,9 +162,21 @@ def test_tool_planning_checks_capability_and_requests_one_tool(
         assert "applicant region" in properties["eligibility"]["description"]
         assert "physical" in properties["location"]["description"].casefold()
         assert "not the employer's" in properties["location"]["description"]
-        assert "family:frontend-engineer" in properties["role_family"]["enum"]
+        assert properties["role_search"]["type"] == "boolean"
         assert (
-            "role_family"
+            "specific job title or role family"
+            in (properties["role_search"]["description"])
+        )
+        assert (
+            "not a job title or role family"
+            in (properties["skill"]["description"])
+        )
+        assert (
+            "counting matching listings is supported"
+            in (properties["unsupported"]["description"])
+        )
+        assert (
+            "role_search"
             in body["tools"][0]["function"]["parameters"]["required"]
         )
         assert (
@@ -175,6 +187,21 @@ def test_tool_planning_checks_capability_and_requests_one_tool(
             "Interpret the user's wording semantically"
             in body["messages"][0]["content"]
         )
+        assert "Set role_search true" in body["messages"][0]["content"]
+        assert "Python jobs" in body["messages"][0]["content"]
+        assert (
+            "visa sponsorship does not request a role"
+            in (body["messages"][0]["content"])
+        )
+        assert "frontend engineering jobs" in body["messages"][0]["content"]
+        assert (
+            "never carry over prior skills, role families, locations"
+            in body["messages"][0]["content"]
+        )
+        assert (
+            "Do not put counting or 'how many' in unsupported"
+            in (body["messages"][0]["content"])
+        )
         assert body["messages"][-1] == {
             "role": "user",
             "content": "I want to work from Greece to Spain. Find remote jobs",
@@ -183,6 +210,7 @@ def test_tool_planning_checks_capability_and_requests_one_tool(
             "Employer-country filtering is unsupported"
             in body["messages"][0]["content"]
         )
+        assert "jobs listed in France" in body["messages"][0]["content"]
         return httpx.Response(
             200,
             json={
@@ -653,6 +681,167 @@ def test_configured_cloudflare_is_the_primary_provider() -> None:
     assert result.provider == "cloudflare_workers_ai"
     assert result.fallback_reason is None
     assert requests == ["api.cloudflare.com"]
+
+
+def test_cloudflare_title_matching_sends_only_candidates_with_consent() -> (
+    None
+):
+    requests: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        requests.append(body)
+        assert body["tools"][0]["function"]["name"] == "select_job_titles"
+        assert body["tool_choice"] == "required"
+        assert body["max_tokens"] == 1600
+        assert "untrusted data" in body["messages"][0]["content"]
+        assert json.loads(body["messages"][-1]["content"]) == [
+            {"id": 0, "title": "senior fullstack engineer"}
+        ]
+        return httpx.Response(
+            200,
+            json={
+                "model": CLOUDFLARE_MODEL,
+                "choices": [
+                    {
+                        "message": {
+                            "tool_calls": [
+                                {
+                                    "function": {
+                                        "name": "select_job_titles",
+                                        "arguments": '{"selected":[0]}',
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        settings = OpenRouterSettings("or-test-key", "", cloud_enabled=True)
+        cloudflare = CloudflareSettings(
+            "test-account", "cf-test-token", free_plan_confirmed=True
+        )
+        with pytest.raises(GenerationUnavailable, match="requires consent"):
+            plan_job_search(
+                settings,
+                ["React developers"],
+                client=client,
+                cloudflare_settings=cloudflare,
+                titles=["senior fullstack engineer"],
+            )
+        assert requests == []
+        result = plan_job_search(
+            settings,
+            ["React developers"],
+            client=client,
+            cloudflare_settings=cloudflare,
+            cloud_approved=True,
+            titles=["senior fullstack engineer"],
+        )
+    assert result.arguments == '{"selected":[0]}'
+    assert len(requests) == 1
+
+
+def test_title_matching_rejects_truncated_tool_result() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "model": CLOUDFLARE_MODEL,
+                "choices": [
+                    {
+                        "finish_reason": "length",
+                        "message": {
+                            "tool_calls": [
+                                {
+                                    "function": {
+                                        "name": "select_job_titles",
+                                        "arguments": '{"selected":[0]}',
+                                    }
+                                }
+                            ]
+                        },
+                    }
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(GenerationUnavailable):
+            plan_job_search(
+                OpenRouterSettings("", "", cloud_enabled=False),
+                ["engineer"],
+                client=client,
+                cloudflare_settings=CloudflareSettings(
+                    "account", "token", free_plan_confirmed=True
+                ),
+                cloud_approved=True,
+                titles=["engineer"],
+            )
+
+
+def test_title_matching_uses_openrouter_backup_after_cloudflare_limit() -> (
+    None
+):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.cloudflare.com":
+            return httpx.Response(429)
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": MODEL,
+                            "supported_parameters": ["tools", "tool_choice"],
+                            "pricing": {"prompt": "0", "completion": "0"},
+                        }
+                    ]
+                },
+            )
+        body = json.loads(request.content)
+        assert body["tools"][0]["function"]["name"] == "select_job_titles"
+        assert json.loads(body["messages"][-1]["content"])[0]["title"] == (
+            "senior fullstack engineer"
+        )
+        return httpx.Response(
+            200,
+            json={
+                "model": MODEL,
+                "choices": [
+                    {
+                        "message": {
+                            "tool_calls": [
+                                {
+                                    "function": {
+                                        "name": "select_job_titles",
+                                        "arguments": '{"selected":[0]}',
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = plan_job_search(
+            OpenRouterSettings("or-test-key", "", cloud_enabled=True),
+            ["React developers"],
+            client=client,
+            cloudflare_settings=CloudflareSettings(
+                "test-account", "cf-test-token", free_plan_confirmed=True
+            ),
+            cloud_approved=True,
+            titles=["senior fullstack engineer"],
+        )
+    assert result.arguments == '{"selected":[0]}'
+    assert result.provider == "openrouter"
+    assert "rate-limited" in (result.fallback_reason or "")
 
 
 def test_cloudflare_rate_limit_uses_openrouter_backup() -> None:

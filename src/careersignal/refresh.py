@@ -4,6 +4,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, replace
 from threading import Lock
+from time import monotonic
 from uuid import UUID, uuid5
 
 import psycopg
@@ -83,6 +84,9 @@ class RefreshCoordinator:
         self._executor.shutdown(wait=True)
 
     def _run(self, key: UUID) -> None:
+        started = monotonic()
+        stage = "providers"
+        logger.info("refresh_started run=%s", key)
         try:
             with ThreadPoolExecutor(max_workers=len(ATTRIBUTION)) as pool:
                 tasks = {
@@ -99,15 +103,37 @@ class RefreshCoordinator:
                     provider = tasks[task]
                     try:
                         result = task.result()
-                    except Exception:
+                    except Exception as error:
                         logger.warning(
-                            "refresh_provider_failed run=%s provider=%s",
+                            "refresh_provider_failed run=%s provider=%s "
+                            "provider_run=%s exception_type=%s",
                             key,
                             provider,
+                            uuid5(key, provider),
+                            type(error).__name__,
                         )
                         result = SyncResult(
                             "failed", reason="operation_failed"
                         )
+                    log = (
+                        logger.info
+                        if result.status in SUCCESS
+                        or result.status == "misconfigured"
+                        else logger.warning
+                    )
+                    log(
+                        "refresh_provider_finished run=%s provider=%s "
+                        "provider_run=%s status=%s reason=%s observations=%s "
+                        "retry_at=%s elapsed_ms=%d",
+                        key,
+                        provider,
+                        uuid5(key, provider),
+                        result.status,
+                        result.reason,
+                        result.observations,
+                        result.retry_at,
+                        (monotonic() - started) * 1000,
+                    )
                     with self._lock:
                         run = self._runs[key]
                         self._runs[key] = replace(
@@ -115,6 +141,7 @@ class RefreshCoordinator:
                             providers={**run.providers, provider: result},
                         )
             self._finish(key, "linking")
+            stage = "linking"
             link_current_jobs(self.database_url)
             with self._lock:
                 run = self._runs[key]
@@ -129,8 +156,21 @@ class RefreshCoordinator:
                 else:
                     status = "failed"
                 self._runs[key] = replace(run, status=status)
-        except Exception:
-            logger.warning("refresh_batch_failed run=%s", key)
+            logger.info(
+                "refresh_finished run=%s status=%s elapsed_ms=%d",
+                key,
+                status,
+                (monotonic() - started) * 1000,
+            )
+        except Exception as error:
+            logger.warning(
+                "refresh_batch_failed run=%s stage=%s exception_type=%s "
+                "elapsed_ms=%d",
+                key,
+                stage,
+                type(error).__name__,
+                (monotonic() - started) * 1000,
+            )
             self._finish(key, "failed")
 
     def _finish(self, key: UUID, status: str) -> None:

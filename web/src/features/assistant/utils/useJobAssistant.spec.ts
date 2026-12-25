@@ -20,6 +20,7 @@ describe('job assistant', () => {
     expect(post).toHaveBeenCalledWith('/assistant/search', {
       questions: ['Remote Python jobs'],
       cloud_approved: true,
+      title_cloud_approved: true,
     }, { 'Idempotency-Key': expect.any(String) })
     expect(state.consent.value).toBe(true)
     expect(state.turns.value).toHaveLength(1)
@@ -28,6 +29,7 @@ describe('job assistant', () => {
     expect(post.mock.calls[1][1]).toEqual({
       questions: ['Remote Python jobs', 'In Greece?'],
       cloud_approved: true,
+      title_cloud_approved: true,
     })
     state.clear()
     expect(state.turns.value).toEqual([])
@@ -40,15 +42,58 @@ describe('job assistant', () => {
   })
 
   it('should retain a failed question and consent for a manual retry', async () => {
-    vi.spyOn(api, 'postJson').mockRejectedValue(new Error('Unavailable'))
+    const post = vi.spyOn(api, 'postJson')
+      .mockRejectedValueOnce(new api.ApiError(503, 'Provider unavailable'))
+      .mockResolvedValueOnce({
+        filters: { query: '', skill: '', location: '', role_family: '', eligibility: '', work_policy: '', unsupported: [] },
+        jobs: [], total: 0, provider: 'openrouter', model: 'example:free',
+      })
     const state = useJobAssistant()
     state.question.value = 'Python jobs'
     state.consent.value = true
     await state.search()
-    expect(state.error.value).toBe('Unavailable')
+    expect(state.error.value).toBe('Provider unavailable')
+    expect(state.retryAvailable.value).toBe(true)
     expect(state.question.value).toBe('Python jobs')
     expect(state.consent.value).toBe(true)
     expect(state.busy.value).toBe(false)
+    await state.search()
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(post.mock.calls[0][2]?.['Idempotency-Key']).not.toBe(
+      post.mock.calls[1][2]?.['Idempotency-Key'],
+    )
+    expect(state.error.value).toBe('')
+    expect(state.retryAvailable.value).toBe(false)
+    expect(state.turns.value).toHaveLength(1)
+    expect(state.question.value).toBe('')
+  })
+
+  it('should not offer retry for non-retryable client errors', async () => {
+    vi.spyOn(api, 'postJson').mockRejectedValue(new api.ApiError(422, 'Invalid request'))
+    const state = useJobAssistant()
+    state.question.value = 'Python jobs'
+    state.consent.value = true
+    await state.search()
+    expect(state.error.value).toBe('Invalid request')
+    expect(state.retryAvailable.value).toBe(false)
+    expect(state.question.value).toBe('Python jobs')
+  })
+
+  it('should offer retry for candidate changes and network failures', async () => {
+    vi.spyOn(api, 'postJson')
+      .mockRejectedValueOnce(new api.ApiError(409, 'Job titles changed during matching; try again.'))
+      .mockRejectedValueOnce(new api.ApiError(500, 'Request failed'))
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+    const state = useJobAssistant()
+    state.question.value = 'Python jobs'
+    state.consent.value = true
+    await state.search()
+    expect(state.retryAvailable.value).toBe(true)
+    await state.search()
+    expect(state.retryAvailable.value).toBe(true)
+    await state.search()
+    expect(state.retryAvailable.value).toBe(true)
+    expect(state.question.value).toBe('Python jobs')
   })
 
   it('should browse conversation questions and restore the draft', async () => {
@@ -142,6 +187,7 @@ describe('job assistant', () => {
         'Find remote Python jobs in USA. Can I work from Greece? Explain',
       ],
       cloud_approved: true,
+      title_cloud_approved: true,
     })
 
     for (const question of ['Second', 'Third', 'Fourth', 'Fifth', 'Sixth']) {
@@ -151,6 +197,7 @@ describe('job assistant', () => {
     expect(post.mock.calls.at(-1)?.[1]).toEqual({
       questions: ['Second', 'Third', 'Fourth', 'Fifth', 'Sixth'],
       cloud_approved: true,
+      title_cloud_approved: true,
     })
   })
 })

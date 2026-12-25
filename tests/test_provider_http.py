@@ -5,7 +5,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from careersignal.provider_http import request_json
+from careersignal.provider_http import ProviderTransportError, request_json
 from careersignal.providers import ProviderError
 
 
@@ -60,3 +60,24 @@ def test_provider_transport_rejects_encoded_success_body() -> None:
         pytest.raises(ProviderError, match="Unsupported.*encoding"),
     ):
         request_json("https://example.invalid/jobs")
+
+
+def test_provider_transport_categorizes_timeout_without_request_details() -> (
+    None
+):
+    """Keep useful transport context without retaining the request URL."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("secret request details", request=request)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch(
+            "careersignal.provider_http.httpx.AsyncClient", return_value=client
+        ),
+        pytest.raises(ProviderTransportError) as caught,
+    ):
+        request_json("https://example.invalid/secret-key")
+
+    assert caught.value.category == "timeout"
+    assert "secret" not in str(caught.value)

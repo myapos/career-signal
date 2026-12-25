@@ -29,6 +29,8 @@ ADRs capture consequential decisions and their trade-offs. Proposed records are 
 | [0021](0021-cloudflare-workers-ai-fallback.md) | Superseded | Originally use Cloudflare Workers AI as an OpenRouter fallback |
 | [0022](0022-cloudflare-first-assistant-routing.md) | Accepted | Prefer configured Cloudflare Workers AI for assistant search |
 | [0023](0023-openrouter-backup-on-missing-tool-call.md) | Accepted | Use OpenRouter if Cloudflare omits its required search tool call |
+| [0024](0024-cloud-title-matching.md) | Accepted | Match bounded candidate job titles using consented cloud AI |
+| [0025](0025-degraded-source-career-evidence.md) | Accepted | Include retained degraded-provider evidence with explicit disclosure in career guidance |
 
 ## Template
 

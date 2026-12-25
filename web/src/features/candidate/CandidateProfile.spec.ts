@@ -30,6 +30,11 @@ describe('CandidateProfile career guidance', () => {
           attribution: 'Example',
           matched_skills: ['Python'],
           unselected_skills: [],
+          target_role_match: true,
+          description_skill_priorities: {
+            required: { Python: 'required qualifications' },
+            preferred: {},
+          },
         }] }
       } else if (path.endsWith('/career-guidance')) {
         body = {
@@ -38,6 +43,7 @@ describe('CandidateProfile career guidance', () => {
               label: 'Data Engineer',
               jobs: 10,
               covered_jobs: 8,
+              degraded_jobs: 3,
               oldest_observation: '2026-01-01T00:00:00Z',
               latest_observation: '2026-12-01T00:00:00Z',
               skills: [{
@@ -59,6 +65,7 @@ describe('CandidateProfile career guidance', () => {
               label: 'Platform Engineer',
               jobs: 7,
               covered_jobs: 6,
+              degraded_jobs: 0,
               oldest_observation: '2026-02-01T00:00:00Z',
               latest_observation: '2026-12-02T00:00:00Z',
               skills: [{
@@ -103,6 +110,7 @@ describe('CandidateProfile career guidance', () => {
               label: 'Frontend Engineer',
               jobs: 5,
               covered_jobs: 4,
+              degraded_jobs: 0,
               oldest_observation: '2026-03-01T00:00:00Z',
               latest_observation: '2026-12-03T00:00:00Z',
             }]
@@ -112,6 +120,7 @@ describe('CandidateProfile career guidance', () => {
               label: 'Platform Engineer',
               jobs: 7,
               covered_jobs: 6,
+              degraded_jobs: 0,
               oldest_observation: '2026-02-01T00:00:00Z',
               latest_observation: '2026-12-02T00:00:00Z',
             }]
@@ -120,6 +129,7 @@ describe('CandidateProfile career guidance', () => {
               label: 'Data Engineer',
               jobs: 10,
               covered_jobs: 8,
+              degraded_jobs: 3,
               oldest_observation: '2026-01-01T00:00:00Z',
               latest_observation: '2026-12-01T00:00:00Z',
             }]
@@ -166,6 +176,17 @@ describe('CandidateProfile career guidance', () => {
       findMatches.click()
       await vi.waitFor(() => expect(host.textContent).toContain('Showing 1 matching job'))
       expect(host.textContent).toContain('Search only the loaded matches')
+      const explanation = host.querySelector<HTMLDetailsElement>('.match-explanation')!
+      expect(explanation.querySelector('summary')?.textContent).toBe('Why this match?')
+      expect(explanation.textContent).toContain(
+        'Profile-selected skills mentioned: Python.',
+      )
+      expect(explanation.textContent).toContain(
+        'The listing labels these skills as required: Python.',
+      )
+      expect(explanation.textContent).toContain(
+        'not a qualification assessment',
+      )
       const search = host.querySelector<HTMLInputElement>(
         '.career-guidance input[role="combobox"]',
       )!
@@ -179,6 +200,8 @@ describe('CandidateProfile career guidance', () => {
       await vi.waitFor(() => {
         expect(host.querySelector('[role="option"]')?.textContent)
           .toContain('Data Engineer')
+        expect(host.querySelector('[role="option"]')?.textContent)
+          .toContain('3 from degraded providers')
       })
       search.value = 'Data'
       search.dispatchEvent(new Event('input', { bubbles: true }))
@@ -258,6 +281,8 @@ describe('CandidateProfile career guidance', () => {
       expect(host.querySelector('.career-paths')?.textContent).toContain('SQL')
       expect(host.querySelector('.career-paths h3')?.textContent)
         .toBe('Data Engineer')
+      expect(host.querySelector('.career-paths > li')?.textContent)
+        .toContain('3 came from degraded providers')
       expect(host.querySelector('.career-paths a')?.getAttribute('href'))
         .toBe('https://example.invalid/job')
       const sqlButtons = host.querySelectorAll<HTMLButtonElement>(

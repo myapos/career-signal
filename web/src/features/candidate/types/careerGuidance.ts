@@ -3,6 +3,7 @@ export interface CandidateCareerRole {
   label: string
   jobs: number
   covered_jobs: number
+  degraded_jobs: number
   oldest_observation: string
   latest_observation: string
 }

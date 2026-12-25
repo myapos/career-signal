@@ -9,7 +9,8 @@ describe('job assistant panel', () => {
 
   it('should submit on Enter and preserve Shift+Enter for a newline', async () => {
     const post = vi.spyOn(api, 'postJson').mockResolvedValue({
-      filters: { query: '', skill: '', location: '', role_family: '', eligibility: '', work_policy: '', unsupported: [] },
+      filters: { query: '', title_terms: ['python developer', 'software engineer'], skill: '', location: '', role_family: '', eligibility: '', work_policy: '', unsupported: [] },
+      role_matching: { candidate_count: 2, selected_titles: ['senior fullstack engineer'], models: [] },
       jobs: [], total: 0, provider: 'cloudflare_workers_ai',
       model: '@cf/google/gemma-4-26b-a4b-it',
     })
@@ -34,6 +35,8 @@ describe('job assistant panel', () => {
       question.dispatchEvent(enter)
       expect(enter.defaultPrevented).toBe(true)
       await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+      await vi.waitFor(() => expect(host.textContent).toContain('AI-selected job titles'))
+      expect(host.textContent).not.toContain('Search filters: none')
 
       const shiftEnter = new KeyboardEvent('keydown', {
         key: 'Enter',
@@ -52,9 +55,50 @@ describe('job assistant panel', () => {
     }
   })
 
+  it('should offer an explicit retry after a transient failure and keep the question', async () => {
+    const post = vi.spyOn(api, 'postJson')
+      .mockRejectedValueOnce(new api.ApiError(503, 'Provider unavailable'))
+      .mockResolvedValueOnce({
+        filters: { query: '', title_terms: [], skill: '', location: '', role_family: '', eligibility: '', work_policy: '', unsupported: [] },
+        role_matching: null,
+        jobs: [], total: 0, provider: 'openrouter', model: 'example:free',
+      })
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const app = createApp(JobAssistant)
+    app.mount(host)
+    try {
+      host.querySelector<HTMLButtonElement>('[aria-label="Open job search assistant"]')!.click()
+      await nextTick()
+      const field = host.querySelector<HTMLTextAreaElement>('textarea')!
+      field.value = 'Python jobs'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click()
+      await nextTick()
+      host.querySelector<HTMLButtonElement>('[aria-label="Search jobs"]')!.click()
+      await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toBe('Provider unavailable'))
+      expect(field.value).toBe('Python jobs')
+      const retry = Array.from(host.querySelectorAll('button'))
+        .find((button) => button.textContent?.trim() === 'Retry search')
+      expect(retry).toBeDefined()
+      retry!.click()
+      await vi.waitFor(() => expect(host.textContent).toContain('0 matching stored listings'))
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(post.mock.calls[0][2]?.['Idempotency-Key']).not.toBe(
+        post.mock.calls[1][2]?.['Idempotency-Key'],
+      )
+      expect(field.value).toBe('')
+      expect(Array.from(host.querySelectorAll('button'))
+        .some((button) => button.textContent?.trim() === 'Retry search')).toBe(false)
+    } finally {
+      app.unmount()
+      host.remove()
+    }
+  })
+
   it('should navigate questions at line boundaries without losing a draft', async () => {
     vi.spyOn(api, 'postJson').mockResolvedValue({
-      filters: { query: '', skill: '', location: '', role_family: '', eligibility: '', work_policy: '', unsupported: [] },
+      filters: { query: '', title_terms: [], skill: '', location: '', role_family: '', eligibility: '', work_policy: '', unsupported: [] },
       jobs: [], total: 0, provider: 'openrouter', model: 'example:free',
     })
     const host = document.createElement('div')
@@ -111,11 +155,13 @@ describe('job assistant panel', () => {
 
   it('should disclose cloud use and show attributed links from search results', async () => {
     const post = vi.spyOn(api, 'postJson').mockResolvedValue({
-      filters: { query: '', skill: 'Python', location: '', role_family: '', eligibility: 'Greece', work_policy: 'remote', unsupported: [] },
+      filters: { query: '', title_terms: ['python developer', 'software engineer'], skill: 'Python', location: '', role_family: '', eligibility: 'Greece', work_policy: 'remote', unsupported: [] },
+      role_matching: { candidate_count: 2, selected_titles: ['senior fullstack engineer'], models: [{ provider: 'openrouter', model: 'example:free', fallback_reason: null, cached: true }] },
       jobs: [{ id: '1', title: 'Engineer', company: 'Example', location_text: 'Greece',
         work_policy: 'remote', observed_at: null, display_provider_id: 'Example Feed',
         display_source_url: 'https://example.test/jobs/1', stale: false }],
       total: 1, provider: 'openrouter', model: 'example:free',
+      planning_cached: true,
       fallback_reason: 'The first free model was busy.',
     })
     const host = document.createElement('div')
@@ -153,8 +199,13 @@ describe('job assistant panel', () => {
       expect(host.querySelector('a')?.getAttribute('href')).toBe('https://example.test/jobs/1')
       expect(host.textContent).toContain('Example Feed')
       expect(host.textContent).toContain('applicant eligibility: Greece')
+      expect(host.textContent).toContain('AI-selected titles: 1 of 2 considered')
+      expect(host.textContent).toContain('senior fullstack engineer')
+      expect(host.textContent).toContain('AI role matching may include or miss relevant titles')
       expect(host.textContent).toContain('exact provider-reported regions')
       expect(host.textContent).toContain('example:free')
+      expect(host.textContent).toContain('cached interpretation')
+      expect(host.textContent).toContain('Title matching: openrouter / example:free · cached')
       expect(host.textContent).toContain('The first free model was busy.')
       expect(clear.disabled).toBe(false)
       clear.click()
@@ -175,10 +226,11 @@ describe('job assistant panel', () => {
   it('should show applied role-family and geographic filters accurately', async () => {
     vi.spyOn(api, 'postJson').mockResolvedValue({
       filters: {
-        query: '', skill: '', location: 'France',
+        query: '', title_terms: [], skill: '', location: 'France',
         role_family: 'family:frontend-engineer', eligibility: 'Greece',
         work_policy: 'remote', unsupported: ['visa sponsorship'],
       },
+      role_matching: { candidate_count: 1, selected_titles: ['frontend engineer'], models: [] },
       jobs: [], total: 0, provider: 'openrouter', model: 'example:free',
     })
     const host = document.createElement('div')
@@ -197,7 +249,7 @@ describe('job assistant panel', () => {
       await nextTick()
       host.querySelector<HTMLButtonElement>('[aria-label="Search jobs"]')!.click()
       await vi.waitFor(() => expect(host.textContent).toContain('0 matching stored listings'))
-      expect(host.textContent).toContain('role family: frontend engineer')
+      expect(host.textContent).toContain('AI-selected job titles')
       expect(host.textContent).toContain('listing location: France')
       expect(host.textContent).toContain('applicant eligibility: Greece')
       expect(host.textContent).toContain('Could not filter by: visa sponsorship.')

@@ -8,6 +8,7 @@ describe('CareerActionPlan', () => {
   it('should show evidence-backed priorities and distinguish practice from employer questions', () => {
     const path: CandidateCareerPath = {
       value: 'data', label: 'Data Engineer', jobs: 4, covered_jobs: 3,
+      degraded_jobs: 0,
       oldest_observation: '', latest_observation: '',
       skills: [
         { label: 'Python', jobs: 2, required_jobs: 1, preferred_jobs: 0, selected: true, examples: [] },
@@ -33,7 +34,7 @@ describe('CareerActionPlan', () => {
 
   it('should build and edit a roadmap from explicitly chosen skills', async () => {
     const skill = (label: string) => ({ label, jobs: 1, required_jobs: 0, preferred_jobs: 0, selected: false, examples: [] })
-    const path: CandidateCareerPath = { value: 'data', label: 'Data Engineer', jobs: 1, covered_jobs: 1, oldest_observation: '', latest_observation: '', skills: [skill('SQL'), skill('Python')] }
+    const path: CandidateCareerPath = { value: 'data', label: 'Data Engineer', jobs: 1, covered_jobs: 1, degraded_jobs: 0, oldest_observation: '', latest_observation: '', skills: [skill('SQL'), skill('Python')] }
     const host = document.createElement('div')
     const app = createApp({ render: () => h(CareerActionPlan, { path }, { default: ({ toggleSkill }: { toggleSkill: (label: string) => void }) => ['Python', 'SQL'].map(label => h('button', { onClick: () => toggleSkill(label) }, label)) }) })
     document.body.append(host)
@@ -62,6 +63,7 @@ describe('CareerActionPlan', () => {
   it('should render a role roadmap in the supplied results column', async () => {
     const path: CandidateCareerPath = {
       value: 'data', label: 'Data Engineer', jobs: 1, covered_jobs: 1,
+      degraded_jobs: 0,
       oldest_observation: '', latest_observation: '',
       skills: [{ label: 'SQL', jobs: 1, required_jobs: 0, preferred_jobs: 0, selected: false, examples: [] }],
     }

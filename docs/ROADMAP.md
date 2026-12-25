@@ -96,7 +96,7 @@ Execution progress is maintained separately in [STATUS.md](STATUS.md). The roadm
 **Outcomes**
 
 - Provider-agnostic LLM gateway with configured Cloudflare Workers AI preferred for assistant search, OpenRouter free-model backup on Cloudflare rate limits, future Ollama support, structured outputs, capability policy, and usage tracking. See [ADR 0022](adr/0022-cloudflare-first-assistant-routing.md).
-- Initial assistant-search path: pass the original question context and typed filter schema to the consented model; do not send stored job records. Validate the structured proposal and apply supported filters with deterministic local SQL. Disclose unsupported criteria and do not add keyword-based interpretation post-processing.
+- Assistant-search path: pass question context and the typed filter schema to the consented model. For role matching, send only bounded candidate job titles under explicit consent; validate selected identifiers and apply exact title selections and other filters with deterministic local SQL. Disclose unsupported criteria, model selection, and matching limitations. See [ADR 0024](adr/0024-cloud-title-matching.md).
 - Bounded LangGraph workflows for research/advice where stateful reasoning is justified.
 - Grounded conversational assistant with natural-language job/market queries, contextual follow-ups, references to underlying records, privacy-aware conversation history, and streaming responses.
 - Typed tools, conditional/parallel routing, persistent checkpoints, resumability, bounded loops, verification, error recovery, SSE progress, approval interrupts, and an execution view for debugging.

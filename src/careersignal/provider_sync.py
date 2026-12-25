@@ -1,5 +1,6 @@
 """Persist provider cooldowns and publish only complete runs."""
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -8,12 +9,42 @@ from psycopg import Connection
 
 from careersignal.ingestion import PageLimitReached, collect_jobs, ingest
 from careersignal.ingestion_repository import PostgresIngestionStore
-from careersignal.provider_http import ProviderHttpError
+from careersignal.provider_http import (
+    ProviderHttpError,
+    ProviderTransportError,
+)
 from careersignal.providers import (
     JobProvider,
     ProviderError,
     ProviderRateLimited,
 )
+
+logger = logging.getLogger("uvicorn.error")
+
+_SAFE_FAILURE_DETAILS = {
+    "Invalid provider response format": "invalid_response_format",
+    "Unsupported provider response encoding": "unsupported_encoding",
+    "Provider response is too large": "response_too_large",
+    "Invalid provider JSON": "invalid_json",
+    "Invalid Jobicy response format": "invalid_response_format",
+    "Invalid Jobicy JSON response": "invalid_json",
+    "Invalid Jobicy response": "invalid_response",
+    "Invalid Jobicy page": "invalid_page",
+    "Invalid Jobicy listing": "invalid_listing",
+    "Invalid Jobicy listing link": "invalid_listing_url",
+    "Remote OK does not support pagination": "invalid_pagination",
+    "Invalid Remote OK feed": "invalid_response",
+    "Invalid Remote OK record": "invalid_listing",
+    "Invalid Remote OK listing": "invalid_listing",
+    "Invalid Remote OK listing URL": "invalid_listing_url",
+    "Invalid Jooble response": "invalid_response",
+    "Invalid Jooble page metadata": "invalid_page_metadata",
+    "Incomplete Jooble page": "incomplete_page",
+    "Invalid Jooble listing": "invalid_listing",
+    "Invalid Jooble Greece listing URL": "invalid_listing_url",
+    "Invalid provider observation": "invalid_observation",
+    "Invalid provider pagination": "invalid_pagination",
+}
 
 
 @dataclass(frozen=True)
@@ -104,6 +135,19 @@ def synchronize(
                 reason = f"http_{error.status}"
             else:
                 reason = "request_or_response_failed"
+            if isinstance(error, ProviderTransportError):
+                detail = error.category
+            else:
+                detail = _SAFE_FAILURE_DETAILS.get(str(error), "other")
+            logger.warning(
+                "provider_sync_error provider=%s run=%s reason=%s "
+                "detail=%s exception_type=%s",
+                provider_id,
+                run_id,
+                reason,
+                detail,
+                type(error).__name__,
+            )
             if preview:
                 return SyncResult("preview_failed", reason=reason)
             result_status = (

@@ -8,7 +8,7 @@ import secrets
 import threading
 import time
 from collections.abc import AsyncIterator, Iterator, Mapping
-from contextlib import asynccontextmanager, contextmanager, suppress
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -34,11 +34,21 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    ValidationError,
     field_validator,
 )
 from starlette.middleware.sessions import SessionMiddleware
 
+from careersignal.assistant_search import (
+    CandidateTitlesChanged,
+    CloudConsentRequired,
+    InvalidCandidateTitle,
+    InvalidModelResponse,
+    SearchContext,
+    SearchDependencies,
+    TitleConsentRequired,
+    TooManyTitles,
+    search_jobs,
+)
 from careersignal.candidate_auth import (
     AuthConfigurationError,
     GoogleAuthSettings,
@@ -76,6 +86,7 @@ from careersignal.provider_status import ATTRIBUTION, provider_status
 from careersignal.read_models import (
     SALARY_SAMPLE_MINIMUM,
     JobFilters,
+    candidate_job_titles,
     count_current_jobs,
     current_career_guidance,
     current_career_roles,
@@ -252,12 +263,13 @@ def require_current_account(database: Database, request: Request) -> UUID:
 
 
 class CandidateCareerRole(BaseModel):
-    """A current role group with description evidence coverage."""
+    """A role group with healthy and retained degraded-source counts."""
 
     value: str
     label: str
     jobs: int
     covered_jobs: int
+    degraded_jobs: int
     oldest_observation: datetime
     latest_observation: datetime
 
@@ -290,6 +302,7 @@ class CandidateCareerPath(BaseModel):
     label: str
     jobs: int
     covered_jobs: int
+    degraded_jobs: int
     oldest_observation: datetime
     latest_observation: datetime
     skills: list[CandidateCareerSkill]
@@ -580,7 +593,7 @@ def fictional_candidate_career_roles(
     database: ReadDatabase,
     q: Annotated[str, Query(max_length=120)] = "",
 ) -> list[CandidateCareerRole]:
-    """List or search current healthy roles with usable skill descriptions."""
+    """List roles with usable skill evidence from eligible source snapshots."""
     query = q.strip()
     if "\x00" in query:
         raise HTTPException(
@@ -869,6 +882,7 @@ class AssistantSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     questions: list[str] = Field(min_length=1, max_length=5)
     cloud_approved: Literal[True]
+    title_cloud_approved: bool = False
     dry_run: bool = False
 
     @field_validator("questions")
@@ -879,41 +893,6 @@ class AssistantSearchRequest(BaseModel):
         ):
             raise ValueError("Questions must be 1–500 characters")
         return [q.strip() for q in questions]
-
-
-class AssistantSearchFilters(BaseModel):
-    """Validate the model's untrusted proposed tool arguments."""
-
-    model_config = ConfigDict(extra="forbid", strict=True)
-    query: str = Field(default="", max_length=120)
-    skill: str = Field(default="", max_length=80)
-    location: str = Field(default="", max_length=120)
-    role_family: Literal[
-        "",
-        "family:ai-ml-engineer",
-        "family:data-engineer",
-        "family:frontend-engineer",
-        "family:platform-engineer",
-    ] = ""
-    eligibility: str = Field(default="", max_length=120)
-    work_policy: Literal["", "remote", "hybrid", "onsite"] = ""
-    unsupported: list[Annotated[str, Field(max_length=120)]] = Field(
-        default_factory=list, max_length=5
-    )
-
-    @field_validator("query", "skill", "location", "eligibility")
-    @classmethod
-    def valid_filter(cls, value: str) -> str:
-        if "\x00" in value:
-            raise ValueError("Invalid filter")
-        return value.strip()
-
-    @field_validator("unsupported")
-    @classmethod
-    def valid_unsupported(cls, values: list[str]) -> list[str]:
-        if any("\x00" in value for value in values):
-            raise ValueError("Invalid filter")
-        return [value.strip() for value in values if value.strip()]
 
 
 _assistant_requests: dict[UUID, float] = {}
@@ -1004,14 +983,45 @@ def assistant_search(
     )
     try:
         with httpx.Client(follow_redirects=False) as client:
-            plan = plan_job_search(
-                settings,
-                payload.questions,
-                client=client,
-                cloudflare_settings=cloudflare_settings,
-                cloud_approved=payload.cloud_approved,
+            return search_jobs(
+                SearchContext(
+                    questions=payload.questions,
+                    cloud_approved=payload.cloud_approved,
+                    title_cloud_approved=payload.title_cloud_approved,
+                    settings=settings,
+                    cloudflare=cloudflare_settings,
+                    client=client,
+                ),
+                SearchDependencies(
+                    read_database=read_database,
+                    candidate_titles=candidate_job_titles,
+                    count_jobs=count_current_jobs,
+                    current_jobs=current_jobs,
+                    plan=plan_job_search,
+                ),
             )
-        filters = AssistantSearchFilters.model_validate_json(plan.arguments)
+    except TitleConsentRequired:
+        raise HTTPException(
+            403, "Cloud job-title matching requires consent."
+        ) from None
+    except CloudConsentRequired:
+        raise HTTPException(403, "Cloud AI requires consent.") from None
+    except TooManyTitles:
+        raise HTTPException(
+            422,
+            "Too many candidate job titles for cloud matching; "
+            "narrow your search and try again.",
+        ) from None
+    except InvalidCandidateTitle:
+        raise HTTPException(
+            422,
+            "A candidate job title cannot be sent for matching; "
+            "narrow your search and try again.",
+        ) from None
+    except CandidateTitlesChanged:
+        raise HTTPException(
+            409, "Job titles changed during matching; try again."
+        ) from None
     except GenerationUnavailable as error:
         detail = str(error)
         if detail not in _assistant_safe_errors:
@@ -1019,29 +1029,10 @@ def assistant_search(
                 "The assistant could not plan this search. Please try again."
             )
         raise HTTPException(503, detail) from None
-    except ValidationError:
+    except InvalidModelResponse:
         raise HTTPException(
             503, "The assistant could not plan this search. Please try again."
         ) from None
-    with contextmanager(read_database)() as database:
-        job_filters = JobFilters(
-            search=filters.query,
-            skill=filters.skill,
-            role_family=filters.role_family,
-            location=filters.location,
-            eligibility=filters.eligibility,
-            work_policy=filters.work_policy,
-        )
-        total = count_current_jobs(database, job_filters)
-        results = current_jobs(database, limit=10, filters=job_filters)
-    return {
-        "filters": filters.model_dump(),
-        "jobs": results,
-        "total": total,
-        "provider": plan.provider,
-        "model": plan.model,
-        "fallback_reason": plan.fallback_reason,
-    }
 
 
 @app.get("/api/v1/jobs")
