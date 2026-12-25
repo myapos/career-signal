@@ -23,8 +23,9 @@ flowchart LR
   Q --> J[Documented job APIs and RSS]
   Q --> P
   A -. opt-in .-> L[LLM gateway]
-  L --> O[Ollama]
-  L -. explicit cloud fallback .-> X[External providers]
+  L -. future .-> O[Ollama]
+  L -. explicit consent; backup after Cloudflare rate limit .-> X[OpenRouter]
+  L -. explicit consent; preferred when configured .-> CF[Cloudflare Workers AI]
   A -. traces .-> F[Langfuse - later]
 ```
 
@@ -142,17 +143,58 @@ PostgreSQL is the persistence contract. Application code uses repository ports a
 - Manual CLI and API triggers and the optional local scheduler invoke the same provider operation with shared quota enforcement. Page loads read stored data. Jobs and Market request a first run when the API process has none. The coordinator reuses its latest run for overlapping first-run requests. The single-worker local API holds recent refresh progress and coalesces overlapping triggers. Provider snapshots and canonical links are persisted separately in PostgreSQL.
 - LangGraph: later coordinates bounded stateful reasoning and approval interrupts; ordinary ingestion remains deterministic application code.
 
-## 10. LLM gateway (later)
+## 10. LLM gateway and assistant search
 
-The gateway separates generation and embeddings and routes by declared capabilities. Its policy includes local-only data classes, explicit cloud opt-in, validated structured output, timeouts, retries, usage accounting, and no-provider fallbacks. Ollama is the default. Sensitive prompts are denied external routing unless a user-approved policy allows the specific operation.
+The gateway separates generation and embeddings and routes by declared capabilities. Its policy includes local-only data classes, explicit cloud opt-in, validated structured output, timeouts, retries, usage accounting, and no-provider fallbacks. For assistant search, configured Cloudflare Workers AI is preferred and OpenRouter is the rate-limit backup; users without Cloudflare configuration continue to use OpenRouter. Ollama remains a future option. Sensitive prompts are denied external routing unless a user-approved policy allows the specific operation. See [ADR 0022](adr/0022-cloudflare-first-assistant-routing.md).
 
-The initial generation routing order is:
+The assistant sends the original question context and the typed filter schema
+to the selected model. It does not send stored job records. The model returns
+an untrusted structured filter proposal; the API validates it and applies the
+validated fields unchanged. PostgreSQL remains responsible for filtering,
+counting, and retrieving stored listings.
 
-1. Use the configured Ollama model when the remote gaming-laptop inference host is healthy and the model has the required capability.
-2. If Ollama is unavailable, use an eligible OpenRouter free model only when cloud fallback is enabled and the request's data classification permits external processing.
-3. Otherwise return a typed provider-unavailable result; never bypass privacy policy or silently select a paid model.
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant UI as Vue assistant
+    participant API as Local API
+    participant Gateway as LLM gateway
+    participant CF as Cloudflare Workers AI
+    participant OR as OpenRouter free model
+    database DB as Local PostgreSQL
 
-Model IDs and free-tier status are configuration discovered or verified at operation time, not assumptions embedded in business logic. Routing records the selected provider/model, fallback reason, latency, validation result, and usage metadata without logging sensitive prompt content. A circuit breaker should prevent repeated waits against an unavailable Ollama host. Generation and embedding fallback policies remain separate because a model suitable for text generation may not supply compatible embeddings.
+    User->>UI: Submit free-form question(s) with consent
+    UI->>API: Question context and idempotency key
+    API->>Gateway: Original question context
+    alt Cloudflare configured
+        Gateway->>CF: Prompt, original text, and filter schema
+        Note over Gateway,CF: No stored jobs or candidate profile data
+        alt Rate limit or missing tool call; OpenRouter configured
+            Gateway->>OR: One free-model backup request
+            OR-->>Gateway: Tool call or typed provider error
+        else Other Cloudflare outcome
+            CF-->>Gateway: Tool call or typed provider error
+        end
+    else Cloudflare not configured
+        Gateway->>OR: Prompt, original text, and filter schema
+        OR-->>Gateway: Tool call or typed provider error
+    end
+    Gateway-->>API: Tool arguments and provider/model metadata
+    API->>API: Validate the proposal; do not reinterpret filters
+    API->>DB: Count and fetch using validated filters
+    DB-->>API: Matching stored listings and count
+    API-->>UI: Applied filters, results, unsupported criteria, attribution
+    UI-->>User: Display filters, results, and provider/model
+```
+
+The assistant-search routing order is:
+
+1. Use the configured Cloudflare Workers AI model when the search has explicit cloud consent and the operator has confirmed the Workers Free/no-billing-method condition.
+2. If Cloudflare returns a rate limit, use an eligible OpenRouter free model when configured and the request's data classification permits external processing.
+3. Otherwise return a typed provider-unavailable result; never bypass privacy policy or silently select a paid model. Future local Ollama routing requires its own configuration and capability checks.
+
+Model IDs and free-tier status are configuration discovered or verified at operation time, not assumptions embedded in business logic. Routing records the selected provider/model, fallback reason where applicable, latency, validation result, and usage metadata without logging sensitive prompt content. Generation and embedding fallback policies remain separate because a model suitable for text generation may not supply compatible embeddings.
 
 Prompt injection defenses are architectural: untrusted content is data-delimited, tools have narrow typed inputs, tool authorization is independent of model text, loops are bounded, and a verification node checks claims against evidence.
 

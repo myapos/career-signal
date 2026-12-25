@@ -99,6 +99,95 @@ Press Ctrl+C in that terminal to stop it. When using the combined
 `start-dev.sh` launcher instead, Ctrl+C stops both the API and web server,
 while the Docker services continue running.
 
+## Job search assistant
+
+Configure Cloudflare Workers AI or OpenRouter in the ignored `.env`, then
+restart the API. Open the **Job assistant** in the bottom corner. Check the
+cloud AI consent box to send
+each submitted question and up to four previous questions to configured cloud
+providers for interpretation. CareerSignal may route a request to another
+configured provider when needed; the provider and model used appear with the
+results. Consent remains checked until you uncheck it or leave the page; it is
+not saved. Do not enter CV content, contact details, or other personal
+information. Conversation state is kept in the current page session and can be
+cleared; the assistant does not read your candidate profile. Providers have
+their own data policies. Press Enter to submit a search; use Shift+Enter to
+insert a new line. Use the Up and Down arrows to browse previous questions;
+Down returns to your unsent draft. In multiline text, history navigation starts
+at the first or last line.
+
+Only the question context and filter schema go to the model. Stored job records
+remain in CareerSignal; after validating the model's structured filters, the
+API applies them locally using deterministic database queries.
+
+```mermaid
+flowchart LR
+    User[Free-form question] --> UI[Vue assistant]
+    UI -->|Question context and consent| API[Local API]
+    API -->|Original text and filter schema| Gateway[LLM gateway]
+    Gateway -->|Cloudflare when configured| CF[Cloudflare Workers AI]
+    Gateway -->|If Cloudflare is not configured| OR[OpenRouter free model]
+    CF -->|Tool result or error| Gateway
+    Gateway -->|One backup for rate limit or missing tool call| OR
+    OR -->|Tool result or error| Gateway
+    Gateway -->|Tool arguments and provider/model| API
+    API -->|Validated filters| DB[(Local PostgreSQL)]
+    DB -->|Matching listings and count| API
+    API -->|Applied filters, results, provider and model| UI
+```
+
+The model interprets free-form questions into typed filters for title/company,
+skill, supported role families, listing location, applicant eligibility, and
+work policy. Listing location is the location recorded for a job;
+applicant eligibility is an exact provider-reported region. Those constraints
+are independent, and broader regions or listings with unknown eligibility are
+excluded when eligibility is selected. Employer-country or target-market
+filtering is not currently supported; the assistant should report it rather
+than treat it as a listing location. Check the displayed filters and any
+unsupported criteria before interpreting the results.
+CareerSignal applies them to locally stored listings and displays the total,
+up to ten jobs, provider attribution, and original links. This does not refresh
+job providers. Listings may be stale or incomplete. The assistant does not yet
+answer general market questions or search the web.
+
+The opt-in interpretation evaluation compares the configured model with
+synthetic natural-language cases, including role families, separate listing
+and applicant countries, follow-ups, work policy, and unsupported criteria.
+With provider credentials configured, run
+`uv run --no-sync python scripts/evaluation/evaluate_assistant_interpretation.py --live`.
+The `--live` flag explicitly approves sending only those synthetic cases to the
+configured cloud provider. The report compares each supported filter field
+exactly; free-model results can vary between runs.
+
+When Cloudflare Workers AI is configured, it is the preferred provider for
+assistant searches. Configure `CLOUDFLARE_ACCOUNT_ID`,
+`CLOUDFLARE_API_TOKEN`, and
+`CAREERSIGNAL_CLOUDFLARE_FREE_PLAN_CONFIRMED=true` in `.env`. Set the
+confirmation only after verifying the account is on the standard Workers Free
+plan with no billing method attached; it is an operator attestation, not an
+account-plan check. The assistant uses
+[`@cf/google/gemma-4-26b-a4b-it`](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/),
+which Cloudflare lists as supporting function calling and zero data retention.
+Cloudflare provides [10,000 Neurons per day on Workers Free](https://developers.cloudflare.com/workers-ai/platform/pricing/),
+resetting at 00:00 UTC. The same cloud AI consent covers both providers and is
+required for each search. OpenRouter is used as backup if Cloudflare returns
+a rate-limit response or omits the required search tool call; other Cloudflare
+errors are reported rather than hidden by another provider. If the OpenRouter
+backup also fails, the API reports both failures without exposing provider
+response bodies. Set `OPENROUTER_API_KEY` in `.env` to enable this backup.
+Without a configured Cloudflare account, the assistant continues to use
+OpenRouter as its provider. Its `openrouter/free` router selects a
+tool-capable free model; the returned model is checked against the catalog for
+zero pricing, and routing caps its price at zero. Set
+`CAREERSIGNAL_OPENROUTER_MODEL` to pin an eligible `:free` model. In automatic
+mode, a 404, recognized upstream model limit, or missing tool call may trigger
+one additional catalog-verified free model when no retry delay is specified.
+Provider, model, and any provider fallback are shown with the results.
+Requests fail safely if neither configured provider can serve the search;
+regular job search remains available. The API supports a dry run and requires
+a unique idempotency key; duplicate keys are rejected in memory for 15
+minutes within one API process.
+
 ## Local CV import
 
 On the private Linux installation, [configure Google sign-in](docs/google-sign-in.md).

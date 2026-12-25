@@ -31,7 +31,7 @@ defineEmits<{ dismiss: [] }>()
 .toast {
   position: fixed;
   z-index: 5;
-  inset-block-end: 1rem;
+  inset-block-start: 1rem;
   inset-inline-end: 1rem;
   display: flex;
   align-items: center;

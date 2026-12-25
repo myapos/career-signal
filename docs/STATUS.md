@@ -20,9 +20,9 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 ## Current snapshot
 
 - **Latest completed phase:** Phase 5 — Candidate profile and matching
-- **Next phase:** Phase 6 — Agentic workflows and evaluation
-- **Last updated:** 2026-12-24
-- **Next gate:** Diagnose the Phase 5 CI PDF preview failure; then verify Phase 6 workflow recovery, model-free operation and approval controls.
+- **Current phase:** Phase 6 — Agentic workflows and evaluation
+- **Last updated:** 2026-12-25
+- **Next gate:** Run the opt-in assistant interpretation evaluation and continue Phase 6 workflow, privacy, and failure-recovery outcomes. The Phase 5 CI PDF preview issue remains separately tracked below.
 - **Local development:** [Concurrent startup](../scripts/start-dev.sh) and [database recovery guidance](../README.md#returning-to-an-existing-database) added; [launcher tests](../tests/test_start_dev.py) cover project selection, shutdown, and startup failures.
 
 ## Phase summary
@@ -35,7 +35,7 @@ CareerSignal does not use `Deferred` as a feature status. Features intentionally
 | 3 — Deduplication and data quality | Complete | 2026-12-21 | 2026-12-21 | [MVP demo, local regression tests, and CI](#phase-3--deduplication-and-data-quality) |
 | 4 — Market intelligence | Complete | 2026-12-22 | 2026-12-23 | [Read API and contract tests](#phase-4--market-intelligence) |
 | 5 — Candidate profile and matching | Complete | 2026-12-23 | 2026-12-24 | [Evaluation and privacy](EVALUATION.md#phase-5-exit-verification) |
-| 6 — Agentic workflows and evaluation | Not started | — | — | — |
+| 6 — Agentic workflows and evaluation | In progress | 2026-12-24 | — | [Assistant-search slice and remaining outcomes](#phase-6--agentic-workflows-and-evaluation) |
 | 7 — Applications and automation | Not started | — | — | — |
 
 ## Phase details
@@ -356,15 +356,42 @@ The [Phase 5 roadmap](ROADMAP.md#phase-5--candidate-profile-and-matching) also t
 
 ### Phase 6 — Agentic workflows and evaluation
 
-**State:** Not started
+**State:** In progress
 
 **Exit gate:** Workflows recover from tool/model failures, non-AI operations remain available without a model, and agents cannot authorize external actions.
 
 **Planned outcomes:** LLM gateway; grounded conversational assistant; justified LangGraph workflows; typed tools; conditional/parallel routing; checkpoints and resumability; verification and approval interrupts; streaming progress; execution debugging; Langfuse, prompt versioning, golden datasets, model comparisons, and regression evaluations.
 
+**Completed initial slice**
+
+- [x] The assistant sends the original question context and typed filter schema to the configured LLM provider. It does not send stored job records.
+- [x] The API validates the model's structured filters and applies them unchanged with local SQL; keyword-based interpretation post-processing has been removed.
+- [x] Search results disclose applied filters and unsupported criteria, including the distinction between listing location and exact applicant eligibility.
+- [x] Offline tests cover the gateway, filter contract, local application, and UI. A seven-case opt-in live interpretation evaluator is available.
+
+**Verification and remaining work**
+
+- The user manually reported that interpretation worked much better after the API stopped rewriting the model's filters. This is qualitative live feedback, not a completed evaluation.
+- The full backend suite passed (175 passed, 13 skipped); focused assistant backend tests passed (68). The assistant frontend tests, build, lint, Python typing, and lint checks also passed.
+- The seven-case live evaluation has not been run. Provider interpretation remains variable.
+- LangGraph workflows, persistent checkpoints/resumability, SSE progress, approval interrupts, and the execution view remain outstanding. Langfuse deployment/tracing, prompt versioning, model comparison, latency benchmarks, and the Phase 6 exit gate also remain outstanding.
+
 **Exploration:** The [Phase 6 roadmap](ROADMAP.md#phase-6--agentic-workflows-and-evaluation) lists possible candidate-assistant use cases, including on-demand company research and draft previews. These ideas do not change the exit gate. Phase 7 owns saved, versioned application documents and recurring monitoring.
 
-**Evidence:** None yet.
+**Evidence:** [ADR 0020](adr/0020-phase-6-inference-and-workflow-order.md) records the initial provider decision and workflow order. The [LLM gateway](../src/careersignal/llm_gateway.py), [search API](../src/careersignal/api.py), [assistant UI](../web/src/features/assistant/JobAssistant.vue), and [interpretation evaluation cases](../scripts/evaluation/assistant_interpretation_cases.json) support the initial slice. [Gateway tests](../tests/test_llm_gateway.py), [search tests](../tests/test_assistant.py), and [UI tests](../web/src/features/assistant/JobAssistant.spec.ts) cover provider contracts, filter validation/application, consent, and attributed display. [ADR 0022](adr/0022-cloudflare-first-assistant-routing.md) records Cloudflare-first routing; [ADR 0023](adr/0023-openrouter-backup-on-missing-tool-call.md) records its narrow OpenRouter fallback.
+
+- [ADR 0021](adr/0021-cloudflare-workers-ai-fallback.md) recorded the initial OpenRouter-first fallback and is superseded by [ADR 0022](adr/0022-cloudflare-first-assistant-routing.md). Configured Cloudflare Workers AI is preferred for consented assistant searches; OpenRouter is used when Cloudflare is rate-limited or omits its required search tool call. The API can use Cloudflare without an OpenRouter key; OpenRouter backup requires that key. Focused offline tests cover Cloudflare-first routing, both backup triggers, consent/configuration gating, tool validation, and sanitized errors; live provider verification remains outstanding.
+- Cloudflare search requests require all filter fields and use Workers AI's documented `tool_choice: "required"` form with parallel calls disabled. Missing tool calls trigger one OpenRouter attempt if configured, as recorded in [ADR 0023](adr/0023-openrouter-backup-on-missing-tool-call.md); other Cloudflare errors remain visible. If both providers fail, the safe error describes both failures without provider response content. [Gateway tests](../tests/test_llm_gateway.py) cover request shape and fallback behavior; live Cloudflare verification remains outstanding.
+- A live Cloudflare diagnostic reported `finish_reason=length`, reasoning present, and no content or tool call. The gateway now requests thinking disabled for filter extraction, as recorded in [ADR 0022](adr/0022-cloudflare-first-assistant-routing.md). It logs only an allowlisted finish reason and response-structure flags with a diagnostic ID, without prompts, model output, or credentials. [Gateway tests](../tests/test_llm_gateway.py) cover the request and redaction; the fix still requires live verification.
+- After a reported OpenRouter rate limit, the gateway now attempts one additional verified free model only for a recognized upstream shared-pool limit without a retry delay. It reports a fallback and does not automatically retry account-wide or unidentified limits. Deterministic [gateway tests](../tests/test_llm_gateway.py) cover those cases; live verification remains outstanding.
+- Automatic model selection uses OpenRouter's free-model router and validates the actual returned model against the eligible catalog; the bounded fallback and rate-limit safeguards still apply. The assistant search and clear actions are grouped on the right, with the shared delete styling; frontend tests and build passed.
+- Assistant consent remains selected for manually submitted searches until unchecked or the page is left; it is not stored. [Frontend tests](../web/src/features/assistant/utils/useJobAssistant.spec.ts) cover persistence, revocation, and failure.
+- The assistant input supports Up/Down navigation through the current conversation's submitted questions, restoring the unsent draft and preserving multiline cursor movement. [Component](../web/src/features/assistant/JobAssistant.spec.ts) and [composable tests](../web/src/features/assistant/utils/useJobAssistant.spec.ts) cover keyboard behavior and history state.
+- Repeated prior questions are deduplicated before sending assistant context, retaining the five most recent distinct questions. The [composable test](../web/src/features/assistant/utils/useJobAssistant.spec.ts) covers duplicate history and its limit; the targeted test and frontend build passed.
+- For automatic selection, a model request returning 404 can fall back once to a catalog-verified free model when no retry delay is specified; pinned models and catalog failures are not retried. [Gateway tests](../tests/test_llm_gateway.py) cover the fallback and its bounds; live verification remains outstanding.
+- When a model returns no search tool call, automatic selection can try a catalog-verified free model within the same two-attempt limit. Refusals and multiple tool calls do not trigger fallback; [gateway tests](../tests/test_llm_gateway.py) cover these cases. Live model verification remains outstanding.
+- The assistant tool contract now includes the existing supported role-family filters and gives the model semantic descriptions for role, geography, and work-policy interpretation. Employer country is not treated as physical listing location and is disclosed as unsupported; the UI distinguishes applied role family, listing location, applicant eligibility, and explicitly unsupported criteria. [Backend regressions](../tests/test_assistant.py) and [assistant UI tests](../web/src/features/assistant/JobAssistant.spec.ts) cover the contracts. Added a seven-case, explicit-opt-in live evaluation for free-form interpretation at [the evaluation cases](../scripts/evaluation/assistant_interpretation_cases.json) and [runner](../scripts/evaluation/evaluate_assistant_interpretation.py). Provider interpretation remains variable and the live evaluation has not been run.
+- Corrected the assistant boundary: the gateway passes each original question unchanged to the model, and the API now validates then applies its structured filters without keyword-based interpretation post-processing. Database rows stay local; only the model's typed filters reach deterministic SQL. [Gateway contract tests](../tests/test_llm_gateway.py) and [API pass-through tests](../tests/test_assistant.py) cover this behavior.
 
 ### Phase 7 — Applications and automation
 
@@ -391,6 +418,11 @@ The [Phase 5 roadmap](ROADMAP.md#phase-5--candidate-profile-and-matching) also t
 ## Progress log
 
 Append meaningful changes in reverse chronological order. Keep entries factual and link evidence such as tests, reports, pull requests, commits, or ADRs.
+
+### 2026-12-25
+
+- Improved Phase 6 assistant interpretation without adding phrase-specific role or geography rules. The structured tool exposes the existing role-family filters, the prompt defines distinct listing-location and applicant-eligibility semantics, and results explain which filters were applied. Employer-country filtering is explicitly unsupported rather than being confused with listing location. The API now applies validated model filters without keyword-based interpretation post-processing. Added a synthetic, opt-in live evaluation; it was not run against a provider during this change.
+- The user manually reported that live interpretation worked much better after the API stopped rewriting model filters. This is qualitative confirmation only; the seven-case provider evaluation remains unrun.
 
 ### 2026-12-20
 

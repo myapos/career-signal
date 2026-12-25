@@ -95,13 +95,18 @@ Execution progress is maintained separately in [STATUS.md](STATUS.md). The roadm
 
 **Outcomes**
 
-- Provider-agnostic LLM gateway with Ollama default, structured outputs, capability policy, and usage tracking.
+- Provider-agnostic LLM gateway with configured Cloudflare Workers AI preferred for assistant search, OpenRouter free-model backup on Cloudflare rate limits, future Ollama support, structured outputs, capability policy, and usage tracking. See [ADR 0022](adr/0022-cloudflare-first-assistant-routing.md).
+- Initial assistant-search path: pass the original question context and typed filter schema to the consented model; do not send stored job records. Validate the structured proposal and apply supported filters with deterministic local SQL. Disclose unsupported criteria and do not add keyword-based interpretation post-processing.
 - Bounded LangGraph workflows for research/advice where stateful reasoning is justified.
 - Grounded conversational assistant with natural-language job/market queries, contextual follow-ups, references to underlying records, privacy-aware conversation history, and streaming responses.
 - Typed tools, conditional/parallel routing, persistent checkpoints, resumability, bounded loops, verification, error recovery, SSE progress, approval interrupts, and an execution view for debugging.
-- Langfuse deployment/configuration, prompt versioning, golden datasets, model/provider comparison, latency benchmarks, and regression evaluation harness.
+- Langfuse deployment/configuration, prompt versioning, golden datasets, model/provider comparison, latency benchmarks, and regression evaluation harness. Evaluate interpretation against exact filter fields and unsupported criteria; keep live-provider evaluation opt-in and separate from deterministic offline tests.
 
 **Possible candidate-assistant use cases**
+
+Start with conversational job search over existing data. Add on-demand company
+research and candidate-specific capabilities in later Phase 6 steps, subject to
+their source, privacy, and approval controls. See [ADR 0020](adr/0020-phase-6-inference-and-workflow-order.md).
 
 These are ideas for Phase 6 exploration, not additional exit-gate commitments.
 Prefer existing deterministic services for facts and counts; use an assistant
