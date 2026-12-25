@@ -5,6 +5,7 @@ import ChipSelect from '@/shared/ChipSelect.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useCandidateProfile } from '@/features/candidate/utils/useCandidateProfile'
 import { useCandidateMatches } from '@/features/candidate/utils/useCandidateMatches'
+import { explainCandidateMatch } from '@/features/candidate/utils/explainCandidateMatch'
 import { useCandidateGuidance } from '@/features/candidate/utils/useCandidateGuidance'
 import { useCandidateSkillInvestment } from '@/features/candidate/utils/useCandidateSkillInvestment'
 import { useCandidateAccount } from '@/features/candidate/utils/useCandidateAccount'
@@ -296,6 +297,15 @@ onMounted(() => {
         <ol class="matches" :start="start + 1">
           <li v-for="match in items" :key="match.id">
             <h3>{{ match.title }}{{ match.company ? ` · ${match.company}` : '' }}</h3>
+            <details class="match-explanation">
+              <summary>Why this match?</summary>
+              <ul>
+                <li v-for="reason in explainCandidateMatch(match)" :key="reason">
+                  {{ reason }}
+                </li>
+              </ul>
+              <p>These are listing and filter signals, not a qualification assessment.</p>
+            </details>
             <p v-if="match.target_role_match === true">Matches your target role.</p>
             <p v-else-if="match.target_role_match === false">Another role with matching skills.</p>
             <p>
@@ -350,11 +360,12 @@ onMounted(() => {
       <section class="career-guidance" aria-labelledby="career-guidance-title">
         <h2 id="career-guidance-title" ref="careerGuidanceTitle" tabindex="-1">Compare target career paths</h2>
         <p>
-          Compare up to three role groups using current healthy listings with
-          description evidence. Counts are distinct canonical jobs; description
-          coverage is shown separately. These signals are not hiring odds or a
-          qualification assessment. This comparison is market-wide and does not
-          apply your location, work setup, or employment preferences.
+          Compare up to three role groups using healthy listings and last-successful
+          listings retained while a provider is degraded. Counts are distinct
+          canonical jobs; description coverage and degraded-source counts are
+          shown separately. These signals are not hiring odds or a qualification
+          assessment. This comparison is market-wide and does not apply your
+          location, work setup, or employment preferences.
         </p>
         <details class="career-guidance-help disclosure-reveal">
           <summary>How to use this comparison</summary>
@@ -405,6 +416,7 @@ onMounted(() => {
           </template>
           <template #default="{ item }">
             {{ item.label }} · {{ item.covered_jobs }} of {{ item.jobs }} jobs with descriptions
+            <span v-if="item.degraded_jobs">· {{ item.degraded_jobs }} from degraded providers</span>
           </template>
         </ChipSelect>
         <div class="comparison-action role-comparison-action">
@@ -452,8 +464,9 @@ onMounted(() => {
             <li v-for="path in comparisons" :key="path.value">
               <h3>{{ path.label }}</h3>
               <p>
-                {{ path.covered_jobs }} of {{ path.jobs }} current healthy jobs had
-                usable skill descriptions. {{ path.selectedSkillCount }} of
+                {{ path.covered_jobs }} of {{ path.jobs }} jobs had usable skill
+                descriptions<span v-if="path.degraded_jobs">; {{ path.degraded_jobs }}
+                came from degraded providers</span>. {{ path.selectedSkillCount }} of
                 {{ selectedSkills.length }} selected profile skills appear in this role evidence.
                 Observed {{ date(path.oldest_observation) }} to
                 {{ date(path.latest_observation) }}.
@@ -627,6 +640,8 @@ onMounted(() => {
 
 .matches-heading { display: flex; align-items: center; gap: .25rem; margin-block-end: .65rem; }
 .matches-heading h2 { margin: 0; }
+.match-explanation { margin-block: .5rem; }
+.match-explanation ul { margin-block: .35rem; }
 .comparison-action :deep(.icon-button:disabled) { color: var(--muted); opacity: .6; }
 .career-comparison-layout { display: grid; gap: 1.5rem; align-items: start; }
 .career-comparison-paths, .career-comparison-result { min-width: 0; }

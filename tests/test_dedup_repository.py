@@ -19,7 +19,13 @@ from careersignal.ingestion import ingest
 from careersignal.ingestion_repository import PostgresIngestionStore
 from careersignal.provider_sync import synchronize
 from careersignal.providers import FictionalProvider, ProviderPage
-from careersignal.read_models import current_jobs, job_detail, recent_runs
+from careersignal.read_models import (
+    JobFilters,
+    count_current_jobs,
+    current_jobs,
+    job_detail,
+    recent_runs,
+)
 
 
 class _AlternateTitleProvider(FictionalProvider):
@@ -31,6 +37,61 @@ class _AlternateTitleProvider(FictionalProvider):
                 replace(job, title=f"Alternate {job.title}")
                 for job in page.jobs
             ),
+        )
+
+
+def test_title_alternatives_match_any_title_once() -> None:
+    url = os.getenv("CAREERSIGNAL_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Set CAREERSIGNAL_TEST_DATABASE_URL for PostgreSQL")
+
+    class TitleProvider(FictionalProvider):
+        def fetch_page(self, cursor: str | None) -> ProviderPage:
+            page = super().fetch_page(cursor)
+            title = (
+                "Python Developer and Software Engineer"
+                if cursor is None
+                else "Software Engineer"
+            )
+            return replace(
+                page,
+                jobs=tuple(
+                    replace(job, title=title, description_skills=("Python",))
+                    for job in page.jobs
+                ),
+            )
+
+    provider = TitleProvider()
+    provider.provider_id = f"title-test-{uuid4()}"
+    with (
+        psycopg.connect(url) as connection,
+        connection.transaction(force_rollback=True),
+    ):
+        assert synchronize(connection, provider, uuid4()).status == "healthy"
+        materialize_current_jobs(connection)
+        filters = JobFilters(
+            provider=provider.provider_id,
+            skill="Python",
+            title_terms=["python developer", "SOFTWARE ENGINEER"],
+        )
+        results = current_jobs(connection, filters=filters)
+        assert count_current_jobs(connection, filters) == len(results) == 2
+        assert (
+            count_current_jobs(
+                connection, replace(filters, title_terms=["observatory"])
+            )
+            == 0
+        )
+        assert (
+            count_current_jobs(
+                connection,
+                replace(filters, title_terms=[], search="observatory"),
+            )
+            == 2
+        )
+        assert (
+            count_current_jobs(connection, replace(filters, skill="React"))
+            == 0
         )
 
 

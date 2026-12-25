@@ -23,6 +23,15 @@ class ProviderHttpError(ProviderError):
         self.status = status
 
 
+class ProviderTransportError(ProviderError):
+    """A transport failure with a non-sensitive diagnostic category."""
+
+    def __init__(self, category: str) -> None:
+        """Retain the category without retaining a URL or error message."""
+        super().__init__("Provider request failed")
+        self.category = category
+
+
 @dataclass(frozen=True)
 class HttpResponse:
     """A bounded HTTP response and the headers used by adapters."""
@@ -41,8 +50,14 @@ def request_json(url: str, data: bytes | None = None) -> HttpResponse:
     """Request JSON with fast address fallback and an overall deadline."""
     try:
         return asyncio.run(_request_json(url, data))
-    except (httpx.HTTPError, TimeoutError, OSError):
-        raise ProviderError("Provider request failed") from None
+    except (httpx.HTTPError, TimeoutError, OSError) as error:
+        if isinstance(error, (httpx.TimeoutException, TimeoutError)):
+            category = "timeout"
+        elif isinstance(error, (httpx.ConnectError, OSError)):
+            category = "connection"
+        else:
+            category = "http_transport"
+        raise ProviderTransportError(category) from None
 
 
 async def _request_json(url: str, data: bytes | None) -> HttpResponse:

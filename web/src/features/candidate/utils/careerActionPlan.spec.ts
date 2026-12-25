@@ -9,6 +9,7 @@ describe('careerActionPlan', () => {
     })
     const path: CandidateCareerPath = {
       value: 'data', label: 'Data Engineer', jobs: 10, covered_jobs: 8,
+      degraded_jobs: 0,
       oldest_observation: '', latest_observation: '',
       skills: [skill('Python', 5, 1, true), skill('SQL', 7, 0), skill('Docker', 2, 1), skill('AWS', 3, 1), skill('None', 0, 0)],
     }
@@ -21,6 +22,7 @@ describe('careerActionPlan', () => {
   it('should return no suggestions when listing evidence is unavailable', () => {
     const plan = careerActionPlan({
       value: 'empty', label: 'Role', jobs: 0, covered_jobs: 0,
+      degraded_jobs: 0,
       oldest_observation: '', latest_observation: '', skills: [],
     })
     expect(plan).toEqual({ strengths: [], priorities: [] })

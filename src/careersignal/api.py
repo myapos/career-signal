@@ -5,6 +5,8 @@ import logging
 import os
 import re
 import secrets
+import threading
+import time
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime
@@ -12,6 +14,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
+import httpx
 import psycopg
 from authlib.integrations.base_client.errors import (
     OAuthError,
@@ -27,9 +30,25 @@ from fastapi import (
 )
 from fastapi.responses import RedirectResponse, Response
 from psycopg import Connection
-from pydantic import BaseModel, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+)
 from starlette.middleware.sessions import SessionMiddleware
 
+from careersignal.assistant_search import (
+    CandidateTitlesChanged,
+    CloudConsentRequired,
+    InvalidCandidateTitle,
+    InvalidModelResponse,
+    SearchContext,
+    SearchDependencies,
+    TitleConsentRequired,
+    TooManyTitles,
+    search_jobs,
+)
 from careersignal.candidate_auth import (
     AuthConfigurationError,
     GoogleAuthSettings,
@@ -57,10 +76,17 @@ from careersignal.candidate_skill_catalog import CANDIDATE_SKILL_CATALOG
 from careersignal.cv_import import preview_cv
 from careersignal.cv_worker import MAX_FILE
 from careersignal.data_quality import quality_report
+from careersignal.llm_gateway import (
+    CloudflareSettings,
+    GenerationUnavailable,
+    OpenRouterSettings,
+    plan_job_search,
+)
 from careersignal.provider_status import ATTRIBUTION, provider_status
 from careersignal.read_models import (
     SALARY_SAMPLE_MINIMUM,
     JobFilters,
+    candidate_job_titles,
     count_current_jobs,
     current_career_guidance,
     current_career_roles,
@@ -237,12 +263,13 @@ def require_current_account(database: Database, request: Request) -> UUID:
 
 
 class CandidateCareerRole(BaseModel):
-    """A current role group with description evidence coverage."""
+    """A role group with healthy and retained degraded-source counts."""
 
     value: str
     label: str
     jobs: int
     covered_jobs: int
+    degraded_jobs: int
     oldest_observation: datetime
     latest_observation: datetime
 
@@ -275,6 +302,7 @@ class CandidateCareerPath(BaseModel):
     label: str
     jobs: int
     covered_jobs: int
+    degraded_jobs: int
     oldest_observation: datetime
     latest_observation: datetime
     skills: list[CandidateCareerSkill]
@@ -565,7 +593,7 @@ def fictional_candidate_career_roles(
     database: ReadDatabase,
     q: Annotated[str, Query(max_length=120)] = "",
 ) -> list[CandidateCareerRole]:
-    """List or search current healthy roles with usable skill descriptions."""
+    """List roles with usable skill evidence from eligible source snapshots."""
     query = q.strip()
     if "\x00" in query:
         raise HTTPException(
@@ -846,6 +874,165 @@ def fictional_candidate_skill_investment(
         newly_matching=count("newly_matching"),
         examples=examples,
     )
+
+
+class AssistantSearchRequest(BaseModel):
+    """One explicitly approved cloud search and its recent question context."""
+
+    model_config = ConfigDict(extra="forbid")
+    questions: list[str] = Field(min_length=1, max_length=5)
+    cloud_approved: Literal[True]
+    title_cloud_approved: bool = False
+    dry_run: bool = False
+
+    @field_validator("questions")
+    @classmethod
+    def valid_questions(cls, questions: list[str]) -> list[str]:
+        if any(
+            not q.strip() or len(q) > 500 or "\x00" in q for q in questions
+        ):
+            raise ValueError("Questions must be 1–500 characters")
+        return [q.strip() for q in questions]
+
+
+_assistant_requests: dict[UUID, float] = {}
+_assistant_lock = threading.Lock()
+_assistant_safe_errors = frozenset(
+    {
+        "OpenRouter rejected the API key",
+        "OpenRouter denied the request; check account settings",
+        "OpenRouter rejected the request due to account limits",
+        "OpenRouter rate limit reached; try again later",
+        "OpenRouter account rate limit reached; wait and retry",
+        "The free model is busy; wait and retry",
+        "OpenRouter or its model is rate-limited; wait and retry",
+        "The selected free model is currently unavailable",
+        "OpenRouter is unavailable; try again later",
+        "No eligible free model is available",
+        "Configured model must be free",
+        "Model could not plan this search",
+        "Model catalog is unavailable",
+        "Cloudflare Workers AI is not configured",
+        "Cloudflare Workers AI rejected the API token or permissions",
+        "Cloudflare Workers AI did not return the required search tool call",
+        "Cloudflare Workers AI free quota or request rate limit reached; "
+        "wait and retry",
+        "Cloudflare Workers AI is unavailable; try again later",
+        "Cloudflare Workers AI returned an invalid response",
+        "Cloudflare Workers AI did not return the required search tool call; "
+        "OpenRouter backup is rate-limited; wait and retry.",
+        "Cloudflare Workers AI did not return the required search tool call; "
+        "OpenRouter backup could not complete the search.",
+        "Cloudflare Workers AI was rate-limited; OpenRouter backup is "
+        "rate-limited; wait and retry.",
+        "Cloudflare Workers AI was rate-limited; OpenRouter backup could not "
+        "complete the search.",
+    }
+)
+
+
+@app.post("/api/v1/assistant/search")
+def assistant_search(
+    payload: AssistantSearchRequest,
+    request: Request,
+    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+) -> dict[str, object]:
+    """Plan one read-only job search; never accept model-supplied SQL."""
+    origin = request.headers.get("origin", "")
+    allowed_origin = os.getenv(
+        "CAREERSIGNAL_WEB_ORIGIN", "http://127.0.0.1:5173"
+    ).rstrip("/")
+    if origin.rstrip("/") != allowed_origin:
+        raise HTTPException(403, "Assistant requests require the local UI")
+    cloudflare_settings = CloudflareSettings(
+        account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip(),
+        api_token=os.getenv("CLOUDFLARE_API_TOKEN", "").strip(),
+        free_plan_confirmed=(
+            os.getenv(
+                "CAREERSIGNAL_CLOUDFLARE_FREE_PLAN_CONFIRMED", ""
+            ).lower()
+            == "true"
+        ),
+    )
+    if payload.dry_run:
+        return {
+            "dry_run": True,
+            "provider": (
+                "cloudflare_workers_ai"
+                if cloudflare_settings.enabled
+                else "openrouter"
+            ),
+        }
+    key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not key and not cloudflare_settings.enabled:
+        raise HTTPException(503, "OpenRouter API key is not configured")
+    with _assistant_lock:
+        now = time.monotonic()
+        for old_key, created in list(_assistant_requests.items()):
+            if now - created > 900:
+                del _assistant_requests[old_key]
+        if idempotency_key in _assistant_requests:
+            raise HTTPException(409, "This request was already submitted")
+        if len(_assistant_requests) >= 1000:
+            raise HTTPException(503, "Assistant is busy; try again later")
+        _assistant_requests[idempotency_key] = now
+    settings = OpenRouterSettings(
+        api_key=key,
+        model=os.getenv("CAREERSIGNAL_OPENROUTER_MODEL", "").strip(),
+        cloud_enabled=True,
+    )
+    try:
+        with httpx.Client(follow_redirects=False) as client:
+            return search_jobs(
+                SearchContext(
+                    questions=payload.questions,
+                    cloud_approved=payload.cloud_approved,
+                    title_cloud_approved=payload.title_cloud_approved,
+                    settings=settings,
+                    cloudflare=cloudflare_settings,
+                    client=client,
+                ),
+                SearchDependencies(
+                    read_database=read_database,
+                    candidate_titles=candidate_job_titles,
+                    count_jobs=count_current_jobs,
+                    current_jobs=current_jobs,
+                    plan=plan_job_search,
+                ),
+            )
+    except TitleConsentRequired:
+        raise HTTPException(
+            403, "Cloud job-title matching requires consent."
+        ) from None
+    except CloudConsentRequired:
+        raise HTTPException(403, "Cloud AI requires consent.") from None
+    except TooManyTitles:
+        raise HTTPException(
+            422,
+            "Too many candidate job titles for cloud matching; "
+            "narrow your search and try again.",
+        ) from None
+    except InvalidCandidateTitle:
+        raise HTTPException(
+            422,
+            "A candidate job title cannot be sent for matching; "
+            "narrow your search and try again.",
+        ) from None
+    except CandidateTitlesChanged:
+        raise HTTPException(
+            409, "Job titles changed during matching; try again."
+        ) from None
+    except GenerationUnavailable as error:
+        detail = str(error)
+        if detail not in _assistant_safe_errors:
+            detail = (
+                "The assistant could not plan this search. Please try again."
+            )
+        raise HTTPException(503, detail) from None
+    except InvalidModelResponse:
+        raise HTTPException(
+            503, "The assistant could not plan this search. Please try again."
+        ) from None
 
 
 @app.get("/api/v1/jobs")

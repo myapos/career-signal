@@ -1,6 +1,6 @@
 """Read canonical jobs, their evidence, and completed ingestion runs."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 from uuid import UUID
 
@@ -23,9 +23,12 @@ class JobFilters:
     """Filters for eligible observations and their selected display fields."""
 
     search: str = ""
+    company_query: str = ""
     company: str = ""
     role: str = ""
     role_family: str = ""
+    title_terms: list[str] = field(default_factory=list)
+    selected_titles: list[str] | None = None
     skill: str = ""
     skill_with: str = ""
     provider: str = ""
@@ -181,6 +184,14 @@ FROM ranked WHERE rank = 1
   AND (%(search)s = ''
        OR strpos(lower(title), lower(%(search)s)) > 0
        OR strpos(lower(company), lower(%(search)s)) > 0)
+  AND (%(company_query)s = ''
+       OR strpos(lower(company), lower(%(company_query)s)) > 0)
+  AND (cardinality(%(title_terms)s::text[]) = 0 OR EXISTS (
+      SELECT 1 FROM unnest(%(title_terms)s::text[]) AS terms(term)
+      WHERE strpos(lower(title), lower(term)) > 0
+  ))
+  AND (%(selected_titles)s::text[] IS NULL
+       OR lower(title) = ANY(%(selected_titles)s::text[]))
   AND (%(company)s = '' OR company_key = lower(%(company)s))
   AND (%(role)s = '' OR role_key = lower(%(role)s))
   AND (%(role_family)s = '' OR (
@@ -228,6 +239,27 @@ FROM ranked WHERE rank = 1
        OR observed_at >= now() -
           make_interval(days => %(observed_within_days)s::int))
 """).format(comparable_pay=_COMPARABLE_PAY)
+
+
+def candidate_job_titles(
+    connection: Database, filters: JobFilters, *, limit: int
+) -> list[str]:
+    """Return bounded distinct titles from the same current-job selection."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            _RANKED_CURRENT_JOBS
+            + _SKILL_MATCHES
+            + sql.SQL(" SELECT DISTINCT lower(title) AS title ")
+            + _FILTER_CURRENT_JOBS
+            + sql.SQL(" ORDER BY title LIMIT %(limit)s "),
+            {**asdict(filters), "job_id": None, "limit": limit},
+        )
+        titles: list[str] = []
+        for row in cursor.fetchall():
+            if not isinstance(row[0], str):
+                raise ValueError("Invalid stored job title")
+            titles.append(row[0])
+        return titles
 
 
 def _current_jobs(
@@ -588,7 +620,7 @@ WITH selected AS (
 def current_career_roles(
     connection: Database, query: str
 ) -> list[dict[str, object]]:
-    """Search current healthy role titles with usable skill evidence."""
+    """Search role titles with evidence from healthy or degraded sources."""
     with connection.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
             _CAREER_SOURCES
@@ -599,16 +631,19 @@ def current_career_roles(
                        count(*) FILTER (
                            WHERE cardinality(description_skills) > 0
                        ) AS covered_jobs,
+                       count(*) FILTER (
+                           WHERE provider_status = 'degraded'
+                       ) AS degraded_jobs,
                        min(observed_at) AS oldest_observation,
                        max(observed_at) AS latest_observation
                 FROM selected
-                WHERE provider_status = 'healthy'
+                WHERE provider_status IN ('healthy', 'degraded')
                 GROUP BY role_group
                 HAVING count(*) FILTER (
                     WHERE cardinality(description_skills) > 0
                 ) > 0
             )
-            SELECT value, label, jobs, covered_jobs,
+            SELECT value, label, jobs, covered_jobs, degraded_jobs,
                    oldest_observation, latest_observation
             FROM role_options
             WHERE position(lower(%(query)s) in lower(label)) > 0
@@ -632,9 +667,10 @@ def current_career_guidance(
             , target_jobs AS (
                 SELECT id, role_group, title, observed_at,
                        display_source_url, display_provider_id,
+                       provider_status,
                        description_skills, description_skill_priorities
                 FROM selected
-                WHERE provider_status = 'healthy'
+                WHERE provider_status IN ('healthy', 'degraded')
                   AND role_group = ANY(%(roles)s)
             ), role_summaries AS (
                 SELECT role_group AS value, {role_label} AS label,
@@ -642,6 +678,9 @@ def current_career_guidance(
                        count(*) FILTER (
                            WHERE cardinality(description_skills) > 0
                        ) AS covered_jobs,
+                       count(*) FILTER (
+                           WHERE provider_status = 'degraded'
+                       ) AS degraded_jobs,
                        min(observed_at) AS oldest_observation,
                        max(observed_at) AS latest_observation
                 FROM target_jobs
@@ -690,6 +729,7 @@ def current_career_guidance(
                 GROUP BY role_group, label
             )
             SELECT role.value, role.label, role.jobs, role.covered_jobs,
+                   role.degraded_jobs,
                    role.oldest_observation, role.latest_observation,
                    coalesce(
                        jsonb_agg(
@@ -710,6 +750,7 @@ def current_career_guidance(
             LEFT JOIN skill_summaries skill
                 ON skill.role_group = role.value
             GROUP BY role.value, role.label, role.jobs, role.covered_jobs,
+                     role.degraded_jobs,
                      role.oldest_observation, role.latest_observation
             ORDER BY role.covered_jobs DESC, role.jobs DESC, role.value
             """).format(role_label=_ROLE_LABEL),

@@ -120,6 +120,7 @@ def test_skill_investment_validates_gap_and_returns_attribution(
         "label": "AI/ML Engineer",
         "jobs": 1,
         "covered_jobs": 1,
+        "degraded_jobs": 0,
         "oldest_observation": "2026-01-01T00:00:00Z",
         "latest_observation": "2026-01-01T00:00:00Z",
         "skills": [
@@ -751,6 +752,7 @@ def test_candidate_career_roles_list_all_and_filter(
         "label": "Data Engineer",
         "jobs": 10,
         "covered_jobs": 8,
+        "degraded_jobs": 3,
         "oldest_observation": "2026-01-01T00:00:00Z",
         "latest_observation": "2026-12-01T00:00:00Z",
     }
@@ -1654,14 +1656,25 @@ def test_search_current_jobs() -> None:
                 assert rows[0]["display_source_url"] == (
                     "https://example.invalid/ai"
                 )
+                connection.execute(
+                    """
+                    UPDATE careersignal.provider_sync
+                    SET status = 'degraded'
+                    WHERE provider_id = 'fictional'
+                    """
+                )
                 career_roles = client.get(
                     "/api/v1/candidate/fictional/career-roles",
                     params={"q": "AI/ML"},
                 )
                 assert career_roles.status_code == 200
-                assert {role["value"] for role in career_roles.json()} == {
-                    "family:ai-ml-engineer"
-                }
+                ai_role = next(
+                    role
+                    for role in career_roles.json()
+                    if role["value"] == "family:ai-ml-engineer"
+                )
+                assert ai_role["covered_jobs"] >= 1
+                assert ai_role["degraded_jobs"] >= 1
                 all_career_roles = client.get(
                     "/api/v1/candidate/fictional/career-roles"
                 )
@@ -1687,6 +1700,7 @@ def test_search_current_jobs() -> None:
                 ai_path = guidance.json()["roles"][0]
                 assert ai_path["label"] == "AI/ML Engineer"
                 assert ai_path["jobs"] >= ai_path["covered_jobs"] == 1
+                assert ai_path["degraded_jobs"] == ai_path["jobs"]
                 fastapi = next(
                     skill
                     for skill in ai_path["skills"]

@@ -1,9 +1,10 @@
 """Refresh contract tests using controlled provider and database doubles."""
 
 import asyncio
+import logging
 from threading import Event
 from time import monotonic, sleep
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,7 +37,7 @@ def test_refresh_requires_local_database_configuration(
 
 
 def test_refresh_tracks_progress_and_replays_idempotent_request(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Report partial progress, prevent overlap, and link after providers."""
     release = Event()
@@ -112,6 +113,9 @@ def test_refresh_tracks_progress_and_replays_idempotent_request(
         assert repeated.json() == run
         assert len({run_id for _, run_id in calls}) == len(calls) == 3
         assert linked == ["unused"]
+        assert (
+            "status=rate_limited reason=http_429 observations=0" in caplog.text
+        )
 
 
 def test_scheduler_uses_refresh_coordinator(
@@ -136,3 +140,62 @@ def test_scheduler_uses_refresh_coordinator(
         coordinator.close()
     assert intervals == [60, 60]
     assert len(triggers) == 1
+
+
+def test_refresh_logs_correlated_outcomes_without_exception_contents(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Log successful, failed, and optional providers for a partial batch."""
+
+    def sync(
+        url: str, provider: str, run_id: UUID, *, keywords: str
+    ) -> SyncResult:
+        if provider == "jobicy":
+            return SyncResult("healthy", 3)
+        if provider == "remote-ok":
+            raise RuntimeError("private URL or credential")
+        return SyncResult("misconfigured", reason="missing_jooble_settings")
+
+    monkeypatch.setattr(refresh, "sync_provider", sync)
+    monkeypatch.setattr(refresh, "link_current_jobs", lambda _: None)
+    key = uuid4()
+    coordinator = refresh.RefreshCoordinator("unused", "fixture")
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        coordinator.start(key)
+        coordinator.close()
+
+    run = coordinator.latest()
+    assert run is not None and run.status == "partial"
+    assert f"refresh_started run={key}" in caplog.text
+    assert f"provider_run={uuid5(key, 'remote-ok')}" in caplog.text
+    assert "status=healthy reason=None observations=3" in caplog.text
+    assert "status=misconfigured reason=missing_jooble_settings" in caplog.text
+    assert "status=failed reason=operation_failed" in caplog.text
+    assert "exception_type=RuntimeError" in caplog.text
+    assert f"refresh_finished run={key} status=partial" in caplog.text
+    assert "private URL or credential" not in caplog.text
+
+
+def test_refresh_logs_linking_failure_stage(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Distinguish linking failures from provider failures."""
+    monkeypatch.setattr(
+        refresh, "sync_provider", lambda *args, **kwargs: SyncResult("healthy")
+    )
+
+    def fail_linking(url: str) -> None:
+        raise RuntimeError("sensitive database URL")
+
+    monkeypatch.setattr(refresh, "link_current_jobs", fail_linking)
+    key = uuid4()
+    coordinator = refresh.RefreshCoordinator("unused", "fixture")
+    with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        coordinator.start(key)
+        coordinator.close()
+
+    run = coordinator.latest()
+    assert run is not None and run.status == "failed"
+    assert f"refresh_batch_failed run={key} stage=linking" in caplog.text
+    assert "exception_type=RuntimeError" in caplog.text
+    assert "sensitive database URL" not in caplog.text

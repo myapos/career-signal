@@ -8,10 +8,10 @@ export function get<T>(path: string): Promise<T> {
   return request<T>(path)
 }
 
-export function postJson<T>(path: string, data: unknown): Promise<T> {
+export function postJson<T>(path: string, data: unknown, headers: Record<string, string> = {}): Promise<T> {
   return request<T>(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(data),
   })
 }

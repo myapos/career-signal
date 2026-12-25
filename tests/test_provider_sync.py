@@ -1,12 +1,16 @@
 """Integration tests for provider cooldowns and snapshot recovery."""
 
+import logging
 import os
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import psycopg
 import pytest
 
+from careersignal import provider_sync
+from careersignal.provider_http import ProviderTransportError
 from careersignal.provider_sync import synchronize
 from careersignal.providers import (
     FictionalProvider,
@@ -29,6 +33,49 @@ class FixtureProvider(FictionalProvider):
         if self.empty:
             return ProviderPage(())
         return super().fetch_page(cursor)
+
+
+@pytest.mark.parametrize(
+    ("error", "detail"),
+    [
+        (ProviderTransportError("timeout"), "timeout"),
+        (ProviderError("Incomplete Jooble page"), "incomplete_page"),
+        (ProviderError("private payload or secret"), "other"),
+    ],
+)
+def test_sync_logs_safe_failure_diagnostics(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: ProviderError,
+    detail: str,
+) -> None:
+    """Diagnose handled failures without logging provider-supplied content."""
+    connection = MagicMock()
+    connection.execute.return_value.fetchone.side_effect = [
+        (True,),
+        (datetime.now(UTC),),
+        None,
+    ]
+    store = MagicMock()
+    store.completed_run.return_value = None
+    monkeypatch.setattr(
+        provider_sync, "PostgresIngestionStore", lambda _: store
+    )
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(provider_sync, "ingest", fail)
+    provider = FixtureProvider()
+    run_id = uuid4()
+    with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        result = synchronize(connection, provider, run_id)
+
+    assert result.status == "degraded"
+    assert result.reason == "request_or_response_failed"
+    assert f"provider=fictional run={run_id}" in caplog.text
+    assert f"detail={detail}" in caplog.text
+    assert "private payload or secret" not in caplog.text
 
 
 def test_rate_limit_excludes_one_provider_until_successful_sync() -> None:

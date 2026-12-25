@@ -23,8 +23,9 @@ flowchart LR
   Q --> J[Documented job APIs and RSS]
   Q --> P
   A -. opt-in .-> L[LLM gateway]
-  L --> O[Ollama]
-  L -. explicit cloud fallback .-> X[External providers]
+  L -. future .-> O[Ollama]
+  L -. explicit consent; backup after Cloudflare rate limit .-> X[OpenRouter]
+  L -. explicit consent; preferred when configured .-> CF[Cloudflare Workers AI]
   A -. traces .-> F[Langfuse - later]
 ```
 
@@ -142,17 +143,123 @@ PostgreSQL is the persistence contract. Application code uses repository ports a
 - Manual CLI and API triggers and the optional local scheduler invoke the same provider operation with shared quota enforcement. Page loads read stored data. Jobs and Market request a first run when the API process has none. The coordinator reuses its latest run for overlapping first-run requests. The single-worker local API holds recent refresh progress and coalesces overlapping triggers. Provider snapshots and canonical links are persisted separately in PostgreSQL.
 - LangGraph: later coordinates bounded stateful reasoning and approval interrupts; ordinary ingestion remains deterministic application code.
 
-## 10. LLM gateway (later)
+## 10. LLM gateway and assistant search
 
-The gateway separates generation and embeddings and routes by declared capabilities. Its policy includes local-only data classes, explicit cloud opt-in, validated structured output, timeouts, retries, usage accounting, and no-provider fallbacks. Ollama is the default. Sensitive prompts are denied external routing unless a user-approved policy allows the specific operation.
+The gateway separates generation and embeddings and routes by declared capabilities. Its policy includes local-only data classes, explicit cloud opt-in, validated structured output, timeouts, retries, usage accounting, and no-provider fallbacks. For assistant search, configured Cloudflare Workers AI is preferred and OpenRouter is the rate-limit backup; users without Cloudflare configuration continue to use OpenRouter. Ollama remains a future option. Sensitive prompts are denied external routing unless a user-approved policy allows the specific operation. See [ADR 0022](adr/0022-cloudflare-first-assistant-routing.md).
 
-The initial generation routing order is:
+On a filter-plan cache miss, the assistant sends question context and the typed
+filter schema to the model.
+For role searches with explicit title consent, it additionally sends bounded
+batches of candidate job-title text; no other job fields or candidate profiles
+are sent. The model's title selections are untrusted and may be inaccurate.
+The API validates identifiers and PostgreSQL filters and counts the exact
+selected titles. Batches contain up to 200 titles and 12,000 bytes of title
+text; validated selections can be reused for 15 minutes from bounded local
+process memory when the exact context, batch, and provider configuration match.
+Validated filter plans are also cached for 15 minutes by exact question context
+and provider configuration. Both caches are process-local, each bounded to 64
+entries, and use keyed digests rather than raw questions as keys. Plan values
+contain validated filters that can include question-derived text. Expiry is
+checked on cache access, not by a background timer. The response identifies
+cached plans and batches with their original attribution. Consent, idempotency,
+current-title checks, and fresh count and listing queries still apply.
+See [ADR 0024](adr/0024-cloud-title-matching.md).
 
-1. Use the configured Ollama model when the remote gaming-laptop inference host is healthy and the model has the required capability.
-2. If Ollama is unavailable, use an eligible OpenRouter free model only when cloud fallback is enabled and the request's data classification permits external processing.
-3. Otherwise return a typed provider-unavailable result; never bypass privacy policy or silently select a paid model.
+The API processes title batches sequentially. Each response's validated IDs
+are resolved against that batch and appended to one aggregate selected-title
+list. Only after every batch succeeds does the API apply that combined list to
+the local count and results queries and return a single response to the UI.
+Per-batch provider/model/cache attribution accompanies the aggregate titles;
+provider errors fail the search instead of producing partial results.
 
-Model IDs and free-tier status are configuration discovered or verified at operation time, not assumptions embedded in business logic. Routing records the selected provider/model, fallback reason, latency, validation result, and usage metadata without logging sensitive prompt content. A circuit breaker should prevent repeated waits against an unavailable Ollama host. Generation and embedding fallback policies remain separate because a model suitable for text generation may not supply compatible embeddings.
+The order is: validate the request; obtain and validate a filter plan; for
+model-detected role intent, retrieve candidates and select titles batch by batch;
+recheck candidates; then count and fetch current jobs. A non-role search skips
+candidate retrieval and title selection. An empty candidate list produces no
+title-selection model call. The [assistant examples](../README.md#search-order)
+illustrate role intent, cache hits, and invalidation; model decisions remain
+probabilistic. The [search stages](../src/careersignal/assistant_search.py)
+are callable independently of FastAPI with injected gateway and read-only
+database functions; [cache handling](../src/careersignal/assistant_cache.py)
+is separate. The API route handles request checks and HTTP error mapping.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant UI as Vue assistant
+    box Local API process
+        participant API as Search API
+        participant Search as Assistant search stages
+        participant PlanCache as Filter-plan cache
+        participant TitleCache as Title-selection cache
+    end
+    participant Gateway as LLM gateway
+    participant CF as Cloudflare Workers AI
+    participant OR as OpenRouter free model
+    database DB as Local PostgreSQL
+
+    User->>UI: Submit free-form question(s) with consent
+    UI->>API: Question context and idempotency key
+    API->>API: Check consent, origin and idempotency
+    API->>Search: Run search with validated request
+    Search->>PlanCache: Look up context and provider configuration
+    alt Exact unexpired filter-plan cache hit
+        PlanCache-->>Search: Validated filters and original attribution
+    else Filter-plan cache miss
+        PlanCache-->>Search: Miss
+        Search->>Gateway: Original question context
+        alt Cloudflare configured
+            Gateway->>CF: Prompt, original text, and filter schema
+            Note over Gateway,CF: Initial call contains no stored job fields
+            alt Rate limit or missing tool call; OpenRouter configured
+                Gateway->>OR: One free-model backup request
+                OR-->>Gateway: Tool call or typed provider error
+            else Other Cloudflare outcome
+                CF-->>Gateway: Tool call or typed provider error
+            end
+        else Cloudflare not configured
+            Gateway->>OR: Prompt, original text, and filter schema
+            OR-->>Gateway: Tool call or typed provider error
+        end
+        Gateway-->>Search: Tool arguments and provider/model metadata
+        Search->>Search: Validate the proposal
+        Search->>PlanCache: Store validated plan and attribution
+    end
+    opt Role search with title consent
+        Search->>DB: Find bounded candidate titles using non-role filters
+        DB-->>Search: Distinct candidate job titles
+        loop Each title batch, sequentially
+            Search->>TitleCache: Look up context, batch and configuration
+            alt Exact unexpired title cache hit
+                TitleCache-->>Search: Validated IDs and original attribution
+            else Title cache miss
+                TitleCache-->>Search: Miss
+                Search->>Gateway: Question context and candidate title batch
+                Gateway-->>Search: Selected title IDs and provider/model metadata
+                Search->>Search: Validate selected IDs
+                Search->>TitleCache: Store validated IDs and attribution
+            end
+            Note over PlanCache,TitleCache: Separate in-memory caches; 15-minute TTL each
+        end
+        Search->>Search: Aggregate selected titles across batches
+        Search->>DB: Recheck candidate titles
+        DB-->>Search: Current candidate titles
+    end
+    Search->>DB: Count and fetch using selected titles and other filters
+    DB-->>Search: Matching stored listings and count
+    Search-->>API: Search result or typed stage error
+    API-->>UI: Applied filters, results, unsupported criteria, attribution
+    UI-->>User: Display filters, results, and provider/model
+```
+
+The assistant-search routing order is:
+
+1. Use the configured Cloudflare Workers AI model when the search has explicit cloud consent and the operator has confirmed the Workers Free/no-billing-method condition.
+2. If Cloudflare returns a rate limit or omits the required tool call, use an eligible OpenRouter free model when configured and the request's data classification permits external processing.
+3. Otherwise return a typed provider-unavailable result; never bypass privacy policy or silently select a paid model. Future local Ollama routing requires its own configuration and capability checks.
+
+Model IDs and free-tier status are configuration discovered or verified at operation time, not assumptions embedded in business logic. Routing records the selected provider/model, fallback reason where applicable, latency, validation result, and usage metadata without logging sensitive prompt content. Generation and embedding fallback policies remain separate because a model suitable for text generation may not supply compatible embeddings.
 
 Prompt injection defenses are architectural: untrusted content is data-delimited, tools have narrow typed inputs, tool authorization is independent of model text, loops are bounded, and a verification node checks claims against evidence.
 

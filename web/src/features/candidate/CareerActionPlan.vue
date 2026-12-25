@@ -11,7 +11,7 @@ const { selectedSkills, plan, toggleSkill, moveSkill } = useCareerRoadmap(() => 
 <template>
   <details class="action-plan disclosure-reveal">
     <summary>Transition and preparation ideas</summary>
-    <p>These are starting points based on {{ path.covered_jobs }} current listings with usable descriptions for {{ path.label }}. They are not a qualification assessment or an employer's interview questions.</p>
+    <p>These are starting points based on {{ path.covered_jobs }} current or last-successful listings with usable descriptions for {{ path.label }}. They are not a qualification assessment or an employer's interview questions.</p>
     <p v-if="path.covered_jobs < 5">This is a small sample; review the linked listings before making decisions.</p>
     <p>These roadmap choices stay on this page and are not saved to your profile.</p>
     <h4>Transition from your current skills</h4>

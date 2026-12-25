@@ -1,5 +1,16 @@
 # Deduplication baseline
 
+## Phase 6 assistant interpretation evaluation
+
+The opt-in live assistant interpretation evaluation uses only synthetic cases;
+see the invocation and scope in the [README](../README.md#job-search-assistant).
+On 2026-12-25, Cloudflare Workers AI model
+`@cf/google/gemma-4-26b-a4b-it` initially scored 5/10 exact cases (50%) and
+81/90 exact fields (90%). After refining role, eligibility, and unsupported
+criteria guidance and making the employer-country fixture explicit, a rerun
+scored 10/10 exact cases and 90/90 exact fields. The 10/10 result is a single
+live run, not a reproducible provider guarantee; model results can vary.
+
 Run `uv run --no-sync python -m careersignal dedup-evaluate` to reproduce this report. The evaluation uses eight fictional vacancy pairs and the `deterministic-v1` rules.
 
 | Metric                      |     Result |
@@ -85,6 +96,58 @@ language-specific context to avoid ordinary usage. Run
 `uv run --no-sync pytest -q tests/test_skill_evidence.py` for these checks.
 Refresh Jobicy observations to apply v7 to current stored evidence; existing
 source records are not rewritten until a new provider observation is saved.
+
+## Broader skill-extraction evaluation
+
+This is supplementary Phase 5 evidence, not an exit-gate requirement. The
+approved synthetic ranking and quality evaluation passed on 2026-12-24; no
+additional sampling is required to keep Phase 5 complete.
+
+Use
+`uv run --no-sync python scripts/evaluation/evaluate_skill_extraction.py /path/to/labels.jsonl`
+to compare the local extractor against a manually labeled JSONL dataset. Each
+line must contain an opaque `id`, a `description`, and `expected_skills` using
+canonical labels from the skill vocabulary. An optional `source` field groups
+metrics by provider or dataset cohort. The report includes overall and
+per-source precision, recall, F1, exact-set accuracy, per-skill scores, and
+mismatch IDs with missing/unexpected labels. It does not print descriptions or
+make network requests.
+
+Example record:
+
+```json
+{"id":"sample-001","source":"provider-a","description":"<p>Build Python services</p>","expected_skills":["Python"]}
+```
+
+Only use descriptions that are permitted for this purpose. Keep real provider
+data and generated reports outside the repository unless redistribution is
+explicitly allowed. Labels should be assigned by human review against the
+versioned taxonomy; the report measures whether a skill is present in each
+description, not mention frequency or required/preferred classification. A
+small exploratory real-description sample is described below; no broader
+sample is planned for this phase.
+
+### Assistant-reviewed Jobicy description sample — 2026-12-25
+
+With explicit operator consent, one bounded Jobicy API page was sampled for
+20 descriptions and Cloudflare Workers AI
+(`@cf/google/gemma-4-26b-a4b-it`) generated draft labels. The assistant then
+reviewed extractor/model disagreements against the text and taxonomy,
+corrected five draft label sets, and reran the local evaluator. The
+comparison scored 17/20 exact sets (85%), with 24 true positives, 3 false
+positives, 0 false negatives, 88.9% precision, 100% recall, and 94.1% micro
+F1. Remaining false positives were contextual: “Product Management” used as
+a team name, “excel” used as a verb, and “Project Manager” used as a job title.
+
+Descriptions and both label files remain in mode-restricted files under the
+user's local data directory, not in the repository. This is a real-description
+sample and useful error analysis, but **not human-verified ground truth**: draft
+labels were AI-generated, and adjudication was performed by the assistant after
+seeing extractor disagreements. The sample is small, from one page and one
+provider, and is not representative. Treat the metrics as exploratory rather
+than a formal accuracy claim or a basis for saying the extractor is generally
+“good to go.” Independent human review of labels and a larger stratified sample
+remain necessary for a defensible accuracy estimate.
 
 ## Phase 5 quality evaluation and verification
 

@@ -14,11 +14,13 @@ import SettingsMenu from '@/features/candidate/SettingsMenu.vue'
 import MyAccount from '@/features/candidate/MyAccount.vue'
 import CandidateProfile from '@/features/candidate/CandidateProfile.vue'
 import CompanyWatchlist from '@/features/watchlist/CompanyWatchlist.vue'
+import JobAssistant from '@/features/assistant/JobAssistant.vue'
 
 const {
   summary, providers, marketError, loadMarket, refreshRevision,
   refreshDashboard, isMarket, isWatchlist, isCandidate, isAccount, title,
 } = useDashboard(window.location.pathname)
+const isJobSearch = !isMarket && !isWatchlist && !isCandidate && !isAccount
 document.title = title
 const { theme, toggle } = useTheme()
 
@@ -47,9 +49,17 @@ function reloadAfterSignOut() {
   <main class="frame">
     <div class="page-heading">
       <h1>{{ isAccount ? 'Settings' : isCandidate ? 'Candidate profile' : isWatchlist ? 'Company watchlist' : isMarket ? 'Market intelligence' : 'Job market' }}</h1>
-      <RefreshControls v-if="!isWatchlist && !isCandidate && !isAccount" :providers="providers" @finished="refreshDashboard" />
+      <RefreshControls v-if="isMarket" :providers="providers" @finished="refreshDashboard" />
     </div>
-    <MarketSummary v-if="summary && !isMarket" :summary="summary" />
+    <div v-if="isJobSearch" class="job-summary-row">
+      <div v-if="summary" class="job-market-summary">
+        <MarketSummary :summary="summary" />
+      </div>
+      <div class="job-refresh-controls">
+        <RefreshControls :providers="providers" @finished="refreshDashboard" />
+      </div>
+    </div>
+    <MarketSummary v-else-if="summary && !isMarket" :summary="summary" />
     <RetryAlert
       v-if="marketError"
       :severity="summary || providers ? 'warning' : 'error'"
@@ -97,6 +107,7 @@ function reloadAfterSignOut() {
       :refresh-revision="refreshRevision"
     />
   </main>
+  <JobAssistant />
 </template>
 
 <style scoped>
@@ -145,6 +156,19 @@ main {
   margin-block-end: 1rem;
 }
 .page-heading h1 { margin-block-end: 0; }
+.job-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem 1rem;
+  margin-block-end: 1rem;
+}
+.job-market-summary { flex: 1 1 auto; min-width: 0; }
+.job-market-summary :deep(.market-snapshot) { margin-block-end: 0; }
+.job-refresh-controls {
+  margin-inline-start: auto;
+}
 
 .workspace {
   display: grid;
